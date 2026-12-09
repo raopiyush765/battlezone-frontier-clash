@@ -45,3 +45,12 @@ Common findings:
   handler.
 - Component defined inside a component: move it to module level.
 - File over 600 lines: move a component, hook or helper into its own file.
+
+## Game architecture
+
+- The game lives in `src/game/` and mounts on `/` with `ssr: false`: WebGL exists only in the browser.
+- `scene/` draws with React Three Fiber; `ui/` is the HTML HUD over the canvas; `store.ts` (zustand) holds only what the HUD switches on. Per-frame values stay in refs inside `useFrame`, since a state setter there re-renders every frame.
+- Shape and rule maths (`scene/terrain.ts`) import neither React nor three.js, so they can be unit-tested.
+- Models are CC0 GLBs hosted through `src/assets/models/*.asset.json` (credits in `src/assets/models/CREDITS.md`); never load a model, HDR or texture from a third-party URL at runtime.
+- Visible text goes through `useT()` in `i18n.ts`; add a key to every language.
+- All sound goes through the buses in `audio.ts`, so the volume settings and mute apply to it.

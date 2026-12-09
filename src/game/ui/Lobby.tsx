@@ -1,0 +1,196 @@
+import {
+  Backpack,
+  CalendarDays,
+  ChevronLeft,
+  ChevronRight,
+  Coins,
+  Crosshair,
+  Gem,
+  Mail,
+  Map as MapIcon,
+  ShoppingBag,
+  UserRound,
+  Users,
+  UsersRound,
+  type LucideIcon,
+} from "lucide-react";
+
+import { cn } from "@/lib/utils";
+
+import { MAPS, MODES, PLAYER, SKINS } from "../data";
+import { useT } from "../i18n";
+import { useGame, type Panel } from "../store";
+import { IconButton, SettingsButton } from "./controls";
+import { LogoMark, Wordmark } from "./Logo";
+
+const MENU: readonly { panel: Panel; icon: LucideIcon }[] = [
+  { panel: "store", icon: ShoppingBag },
+  { panel: "characters", icon: UsersRound },
+  { panel: "weapons", icon: Crosshair },
+  { panel: "inventory", icon: Backpack },
+  { panel: "events", icon: CalendarDays },
+];
+
+function Currency({ icon: Icon, amount, tone, label }: { icon: LucideIcon; amount: number; tone: string; label: string }) {
+  const setPanel = useGame((s) => s.setPanel);
+  return (
+    <button
+      type="button"
+      aria-label={`${label}: ${amount}`}
+      onClick={() => setPanel("store")}
+      className="hud-button hud-cut flex h-10 items-center gap-1.5 px-2.5 font-display text-2xl leading-none sm:h-11 sm:px-3"
+    >
+      <Icon className={cn("size-5 shrink-0", tone)} strokeWidth={2.4} />
+      <span className="pt-1">{amount.toLocaleString("en-US")}</span>
+    </button>
+  );
+}
+
+function TopBar() {
+  const t = useT();
+  const setPanel = useGame((s) => s.setPanel);
+  const setScreen = useGame((s) => s.setScreen);
+  return (
+    <div className="flex flex-wrap items-start justify-between gap-3">
+      <div className="pointer-events-auto grid gap-2">
+        <button
+          type="button"
+          aria-label={t("backToTitle")}
+          title={t("backToTitle")}
+          onClick={() => setScreen("title")}
+          className="flex items-center gap-2 text-left"
+        >
+          <LogoMark className="size-9 sm:size-10" />
+          <Wordmark className="pt-1 text-3xl sm:text-4xl" />
+        </button>
+        <div className="hud-panel hud-cut flex items-center gap-3 py-1.5 pr-4 pl-1.5">
+          <span className="grid size-11 shrink-0 place-items-center bg-secondary text-primary-glow">
+            <UserRound className="size-7" />
+          </span>
+          <span className="min-w-0">
+            <span className="block truncate text-base leading-tight font-bold">{PLAYER.name}</span>
+            <span className="flex items-center gap-2 text-xs font-bold tracking-wider text-primary-glow">
+              {t("level")} {PLAYER.level}
+              <span className="h-1 w-16 bg-muted">
+                <span className="block h-full w-1/5 bg-primary" />
+              </span>
+            </span>
+          </span>
+        </div>
+      </div>
+
+      <div className="pointer-events-auto flex flex-wrap justify-end gap-2">
+        <Currency icon={Coins} amount={PLAYER.gold} tone="text-gold" label="Gold" />
+        <Currency icon={Gem} amount={PLAYER.diamonds} tone="text-diamond" label="Diamonds" />
+        <IconButton icon={Mail} label={t("mail")} onClick={() => setPanel("mail")} />
+        <IconButton icon={Users} label={t("friends")} onClick={() => setPanel("friends")} />
+        <SettingsButton />
+      </div>
+    </div>
+  );
+}
+
+function SideMenu() {
+  const t = useT();
+  const setPanel = useGame((s) => s.setPanel);
+  return (
+    <nav className="pointer-events-auto flex w-fit flex-col gap-2">
+      {MENU.map(({ panel, icon: Icon }) => (
+        <button
+          key={panel}
+          type="button"
+          aria-label={t(panel)}
+          onClick={() => setPanel(panel)}
+          className="hud-button hud-cut flex items-center gap-3 p-2.5 font-display text-2xl leading-none tracking-wide uppercase md:w-44 md:px-4"
+        >
+          <Icon className="size-5 shrink-0 text-primary" strokeWidth={2.2} />
+          <span className="hidden pt-1 md:block">{t(panel)}</span>
+        </button>
+      ))}
+    </nav>
+  );
+}
+
+function CharacterPicker() {
+  const t = useT();
+  const cycleSkin = useGame((s) => s.cycleSkin);
+  return (
+    <div className="pointer-events-none absolute inset-x-0 top-1/2 flex -translate-y-1/2 items-center justify-center gap-[min(52vw,26rem)]">
+      <IconButton icon={ChevronLeft} label={t("previous")} onClick={() => cycleSkin(-1)} className="pointer-events-auto" />
+      <IconButton icon={ChevronRight} label={t("next")} onClick={() => cycleSkin(1)} className="pointer-events-auto" />
+    </div>
+  );
+}
+
+function BottomBar() {
+  const t = useT();
+  const mode = useGame((s) => s.mode);
+  const setMode = useGame((s) => s.setMode);
+  const map = useGame((s) => MAPS.find((m) => m.id === s.mapId) ?? MAPS[0]);
+  const setPanel = useGame((s) => s.setPanel);
+  const setScreen = useGame((s) => s.setScreen);
+  const skin = useGame((s) => SKINS[s.skinIndex] ?? SKINS[0]);
+  return (
+    <div className="pointer-events-auto relative flex flex-wrap items-end justify-between gap-3">
+      <div
+        className="pointer-events-none w-full text-center lg:absolute lg:inset-x-0 lg:bottom-1"
+        aria-live="polite"
+      >
+        <p className="font-display text-3xl leading-none tracking-widest text-foreground">{skin?.name}</p>
+        <p className="text-sm font-semibold tracking-wider text-muted-foreground">{skin?.role}</p>
+      </div>
+      <div className="flex flex-wrap items-end gap-3">
+        <div className="grid gap-1">
+          <span className="text-xs font-bold tracking-widest text-muted-foreground uppercase">{t("mode")}</span>
+          <div className="hud-panel flex p-1" role="group" aria-label={t("mode")}>
+            {MODES.map((m) => (
+              <button
+                key={m}
+                type="button"
+                aria-pressed={mode === m}
+                onClick={() => setMode(m)}
+                className={cn(
+                  "px-3 py-1.5 font-display text-2xl leading-none tracking-wide uppercase transition-colors hover:text-primary-glow sm:px-5",
+                  mode === m && "bg-primary text-primary-foreground hover:text-primary-foreground",
+                )}
+              >
+                <span className="block pt-1">{t(m)}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="grid gap-1">
+          <span className="text-xs font-bold tracking-widest text-muted-foreground uppercase">{t("map")}</span>
+          <button
+            type="button"
+            onClick={() => setPanel("maps")}
+            className="hud-button flex items-center gap-2 px-3 py-2.5 font-display text-2xl leading-none tracking-wide"
+          >
+            <MapIcon className="size-5 shrink-0 text-primary" />
+            <span className="pt-1">{map?.name}</span>
+          </button>
+        </div>
+      </div>
+      <button
+        type="button"
+        onClick={() => setScreen("loading")}
+        className="play-button hud-cut ml-auto px-12 py-3 font-display text-5xl leading-none font-bold tracking-widest sm:px-16 sm:py-4 sm:text-6xl"
+      >
+        <span className="block pt-1.5">{t("play")}</span>
+      </button>
+    </div>
+  );
+}
+
+export function Lobby() {
+  return (
+    <div className="absolute inset-0 flex flex-col gap-4 p-3 duration-700 animate-in fade-in sm:p-6">
+      <TopBar />
+      <div className="flex min-h-0 flex-1 items-center">
+        <SideMenu />
+      </div>
+      <CharacterPicker />
+      <BottomBar />
+    </div>
+  );
+}
