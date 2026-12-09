@@ -3,8 +3,10 @@ import { createJSONStorage, persist } from "zustand/middleware";
 
 import { MAPS, SKINS, type GameMode, type Quality } from "./data";
 import type { Language } from "./i18n";
+import type { LocationId } from "./map/mapData";
 
-export type Screen = "title" | "lobby" | "loading";
+export type Screen = "title" | "lobby" | "loading" | "playing";
+export type CameraMode = "third-person" | "first-person";
 export type Panel =
   | "store"
   | "characters"
@@ -20,6 +22,11 @@ type GameState = {
   settingsOpen: boolean;
   panel: Panel | null;
   sceneReady: boolean;
+  // Island exploration HUD state (session-only)
+  currentLocation: LocationId | null;
+  fullMapOpen: boolean;
+  cameraMode: CameraMode;
+  minimapZoom: number;
   // Saved on this device.
   soundOn: boolean;
   sfxVolume: number;
@@ -33,6 +40,11 @@ type GameState = {
   setSettingsOpen: (open: boolean) => void;
   setPanel: (panel: Panel | null) => void;
   setSceneReady: () => void;
+  setCurrentLocation: (loc: LocationId | null) => void;
+  setFullMapOpen: (open: boolean) => void;
+  toggleFullMap: () => void;
+  toggleCameraMode: () => void;
+  adjustMinimapZoom: (delta: number) => void;
   toggleSound: () => void;
   setSfxVolume: (v: number) => void;
   setMusicVolume: (v: number) => void;
@@ -51,6 +63,10 @@ export const useGame = create<GameState>()(
       settingsOpen: false,
       panel: null,
       sceneReady: false,
+      currentLocation: null,
+      fullMapOpen: false,
+      cameraMode: "third-person",
+      minimapZoom: 2.2,
       soundOn: true,
       sfxVolume: 80,
       musicVolume: 60,
@@ -59,10 +75,17 @@ export const useGame = create<GameState>()(
       skinIndex: 0,
       mode: "solo",
       mapId: MAPS[0]?.id ?? "",
-      setScreen: (screen) => set({ screen }),
+      setScreen: (screen) => set({ screen, fullMapOpen: false }),
       setSettingsOpen: (settingsOpen) => set({ settingsOpen }),
       setPanel: (panel) => set({ panel }),
       setSceneReady: () => set({ sceneReady: true }),
+      setCurrentLocation: (currentLocation) => set({ currentLocation }),
+      setFullMapOpen: (fullMapOpen) => set({ fullMapOpen }),
+      toggleFullMap: () => set((s) => ({ fullMapOpen: !s.fullMapOpen })),
+      toggleCameraMode: () =>
+        set((s) => ({ cameraMode: s.cameraMode === "third-person" ? "first-person" : "third-person" })),
+      adjustMinimapZoom: (delta) =>
+        set((s) => ({ minimapZoom: Math.max(1.2, Math.min(4.2, Number((s.minimapZoom + delta).toFixed(2)))) })),
       toggleSound: () => set((s) => ({ soundOn: !s.soundOn })),
       setSfxVolume: (sfxVolume) => set({ sfxVolume }),
       setMusicVolume: (musicVolume) => set({ musicVolume }),

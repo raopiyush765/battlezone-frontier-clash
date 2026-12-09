@@ -2,10 +2,11 @@ import { useEffect, useState } from "react";
 
 import { MAPS } from "../data";
 import { useT } from "../i18n";
+import { getBakedIslandMap } from "../map/mapCanvas";
 import { useGame } from "../store";
 import { LogoMark, Wordmark } from "./Logo";
 
-const LOAD_MS = 3600;
+const LOAD_MS = 1800;
 
 export function LoadingScreen() {
   const t = useT();
@@ -15,18 +16,29 @@ export function LoadingScreen() {
   const [progress, setProgress] = useState(0);
 
   useEffect(() => {
+    // Pre-bake the topographic island map canvas during the loading screen so the minimap is instant.
+    const prebakeTimer = window.setTimeout(() => {
+      getBakedIslandMap();
+    }, 120);
+
     const started = performance.now();
     const timer = window.setInterval(() => {
       const next = Math.min(100, Math.round(((performance.now() - started) / LOAD_MS) * 100));
       setProgress(next);
-      if (next >= 100) window.clearInterval(timer);
-    }, 80);
-    return () => window.clearInterval(timer);
-  }, []);
+      if (next >= 100) {
+        window.clearInterval(timer);
+        setScreen("playing");
+      }
+    }, 60);
 
-  const done = progress >= 100;
+    return () => {
+      window.clearTimeout(prebakeTimer);
+      window.clearInterval(timer);
+    };
+  }, [setScreen]);
+
   return (
-    <div className="pointer-events-auto absolute inset-0 flex flex-col items-center justify-center gap-6 bg-background/85 p-6 text-center backdrop-blur-md duration-500 animate-in fade-in">
+    <div className="pointer-events-auto absolute inset-0 flex flex-col items-center justify-center gap-6 bg-background/88 p-6 text-center duration-500 animate-in fade-in">
       <LogoMark className="size-16" />
       <Wordmark className="text-6xl" />
       <p className="text-base font-semibold tracking-widest text-muted-foreground uppercase">
@@ -51,19 +63,14 @@ export function LoadingScreen() {
           <span>{progress}%</span>
         </div>
       </div>
-      <div className="grid min-h-24 place-items-center gap-4">
-        {done ? (
-          <>
-            <p className="max-w-sm text-lg text-foreground">{t("matchSoon")}</p>
-            <button
-              type="button"
-              onClick={() => setScreen("lobby")}
-              className="hud-button hud-cut px-6 py-2 font-display text-2xl leading-none tracking-widest uppercase"
-            >
-              <span className="block pt-1">{t("backToLobby")}</span>
-            </button>
-          </>
-        ) : null}
+      <div className="min-h-14">
+        <button
+          type="button"
+          onClick={() => setScreen("lobby")}
+          className="hud-button hud-cut px-6 py-2 font-display text-2xl leading-none tracking-widest uppercase"
+        >
+          <span className="block pt-1">{t("backToLobby")}</span>
+        </button>
       </div>
     </div>
   );

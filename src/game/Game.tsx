@@ -1,11 +1,14 @@
 import { useEffect, type PointerEvent } from "react";
 
 import { playClick, setAudioLevels, unlockAudio } from "./audio";
+import { IslandWorldScene } from "./map/IslandWorldScene";
 import { GameScene } from "./scene/GameScene";
 import { useGame } from "./store";
+import { FullMapModal } from "./ui/FullMapModal";
 import { InfoDialog } from "./ui/InfoDialog";
 import { LoadingScreen } from "./ui/LoadingScreen";
 import { Lobby } from "./ui/Lobby";
+import { MapHud } from "./ui/MapHud";
 import { SettingsDialog } from "./ui/SettingsDialog";
 import { TitleScreen } from "./ui/TitleScreen";
 
@@ -28,6 +31,7 @@ function onPress(event: PointerEvent<HTMLDivElement>) {
 export function Game() {
   const screen = useGame((s) => s.screen);
   const sceneReady = useGame((s) => s.sceneReady);
+  const playing = screen === "playing";
   useAudioSync();
   return (
     <main
@@ -37,14 +41,16 @@ export function Game() {
       onPointerDownCapture={onPress}
     >
       <div className="absolute inset-0">
-        <GameScene />
+        {playing ? <IslandWorldScene /> : <GameScene />}
       </div>
-      <div className="scene-grade pointer-events-none absolute inset-0" />
+      {playing ? null : <div className="scene-grade pointer-events-none absolute inset-0" />}
       <div className="pointer-events-none absolute inset-0">
         {screen === "title" ? <TitleScreen /> : null}
         {screen === "lobby" ? <Lobby /> : null}
         {screen === "loading" ? <LoadingScreen /> : null}
+        {playing ? <MapHud /> : null}
       </div>
+      {playing ? <FullMapModal /> : null}
       <SettingsDialog />
       <InfoDialog />
     </main>
