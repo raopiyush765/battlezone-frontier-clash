@@ -74,6 +74,28 @@ export function SettingsDialog() {
           />
         </Row>
 
+        <Row label={t("mouseSensitivity")} value={`${s.mouseSensitivity.toFixed(2)}×`}>
+          <Slider
+            aria-label={t("mouseSensitivity")}
+            min={0.25}
+            max={2.5}
+            step={0.05}
+            value={[s.mouseSensitivity]}
+            onValueChange={(v) => s.setMouseSensitivity(v[0] ?? 1.0)}
+          />
+        </Row>
+
+        <Row label={t("cameraDistance")} value={`${s.cameraDistance.toFixed(1)}m`}>
+          <Slider
+            aria-label={t("cameraDistance")}
+            min={3.5}
+            max={11.5}
+            step={0.2}
+            value={[s.cameraDistance]}
+            onValueChange={(v) => s.setCameraDistance(v[0] ?? 6.4)}
+          />
+        </Row>
+
         <div className="flex items-center justify-between">
           <label
             htmlFor="fullscreen-switch"

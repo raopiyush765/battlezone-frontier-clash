@@ -1,7 +1,9 @@
 import { Environment, Lightformer } from "@react-three/drei";
 import { Canvas } from "@react-three/fiber";
 
+import { RemotePlayersLayer } from "../multiplayer/RemotePlayersLayer";
 import { useGame } from "../store";
+import { WorldLootLayer } from "../weapons/WorldLootLayer";
 import { PlayerController } from "./PlayerController";
 import {
   DAY_PALETTE,
@@ -36,9 +38,11 @@ function IslandWorld() {
       <WorldTerrain />
       <WorldLocations />
       <WorldVegetation />
+      <WorldLootLayer />
       <DynamicClouds />
       <SkyBirds />
       <PlayerController />
+      <RemotePlayersLayer />
     </>
   );
 }

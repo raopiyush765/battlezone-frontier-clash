@@ -6,11 +6,16 @@ import { GameScene } from "./scene/GameScene";
 import { useGame } from "./store";
 import { FullMapModal } from "./ui/FullMapModal";
 import { InfoDialog } from "./ui/InfoDialog";
+import { InventoryModal } from "./ui/InventoryModal";
+import { InviteToast } from "./ui/InviteToast";
 import { LoadingScreen } from "./ui/LoadingScreen";
 import { Lobby } from "./ui/Lobby";
 import { MapHud } from "./ui/MapHud";
+import { MultiplayerOverlay } from "./ui/MultiplayerOverlay";
+import { PauseMenu } from "./ui/PauseMenu";
 import { SettingsDialog } from "./ui/SettingsDialog";
 import { TitleScreen } from "./ui/TitleScreen";
+import { WeaponHud } from "./ui/WeaponHud";
 
 function useAudioSync() {
   const soundOn = useGame((s) => s.soundOn);
@@ -50,7 +55,12 @@ export function Game() {
         {screen === "loading" ? <LoadingScreen /> : null}
         {playing ? <MapHud /> : null}
       </div>
+      {playing ? <WeaponHud /> : null}
       {playing ? <FullMapModal /> : null}
+      {playing ? <InventoryModal /> : null}
+      {playing ? <PauseMenu /> : null}
+      <MultiplayerOverlay />
+      <InviteToast />
       <SettingsDialog />
       <InfoDialog />
     </main>

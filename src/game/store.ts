@@ -25,12 +25,16 @@ type GameState = {
   // Island exploration HUD state (session-only)
   currentLocation: LocationId | null;
   fullMapOpen: boolean;
+  paused: boolean;
+  inventoryOpen: boolean;
   cameraMode: CameraMode;
   minimapZoom: number;
   // Saved on this device.
   soundOn: boolean;
   sfxVolume: number;
   musicVolume: number;
+  mouseSensitivity: number;
+  cameraDistance: number;
   quality: Quality;
   language: Language;
   skinIndex: number;
@@ -43,11 +47,17 @@ type GameState = {
   setCurrentLocation: (loc: LocationId | null) => void;
   setFullMapOpen: (open: boolean) => void;
   toggleFullMap: () => void;
+  setPaused: (paused: boolean) => void;
+  togglePaused: () => void;
+  setInventoryOpen: (open: boolean) => void;
+  toggleInventoryOpen: () => void;
   toggleCameraMode: () => void;
   adjustMinimapZoom: (delta: number) => void;
   toggleSound: () => void;
   setSfxVolume: (v: number) => void;
   setMusicVolume: (v: number) => void;
+  setMouseSensitivity: (v: number) => void;
+  setCameraDistance: (v: number) => void;
   setQuality: (q: Quality) => void;
   setLanguage: (l: Language) => void;
   cycleSkin: (step: number) => void;
@@ -65,23 +75,46 @@ export const useGame = create<GameState>()(
       sceneReady: false,
       currentLocation: null,
       fullMapOpen: false,
+      paused: false,
+      inventoryOpen: false,
       cameraMode: "third-person",
       minimapZoom: 2.2,
       soundOn: true,
       sfxVolume: 80,
       musicVolume: 60,
+      mouseSensitivity: 1.0,
+      cameraDistance: 6.4,
       quality: "medium",
       language: "en",
       skinIndex: 0,
       mode: "solo",
       mapId: MAPS[0]?.id ?? "",
-      setScreen: (screen) => set({ screen, fullMapOpen: false }),
+      setScreen: (screen) => set({ screen, fullMapOpen: false, paused: false, inventoryOpen: false }),
       setSettingsOpen: (settingsOpen) => set({ settingsOpen }),
       setPanel: (panel) => set({ panel }),
       setSceneReady: () => set({ sceneReady: true }),
       setCurrentLocation: (currentLocation) => set({ currentLocation }),
-      setFullMapOpen: (fullMapOpen) => set({ fullMapOpen }),
-      toggleFullMap: () => set((s) => ({ fullMapOpen: !s.fullMapOpen })),
+      setFullMapOpen: (fullMapOpen) => set({ fullMapOpen, paused: false, inventoryOpen: false }),
+      toggleFullMap: () =>
+        set((s) => ({
+          fullMapOpen: !s.fullMapOpen,
+          paused: false,
+          inventoryOpen: false,
+        })),
+      setPaused: (paused) => set({ paused, fullMapOpen: false, inventoryOpen: false }),
+      togglePaused: () =>
+        set((s) => ({
+          paused: !s.paused,
+          fullMapOpen: false,
+          inventoryOpen: false,
+        })),
+      setInventoryOpen: (inventoryOpen) => set({ inventoryOpen, paused: false, fullMapOpen: false }),
+      toggleInventoryOpen: () =>
+        set((s) => ({
+          inventoryOpen: !s.inventoryOpen,
+          paused: false,
+          fullMapOpen: false,
+        })),
       toggleCameraMode: () =>
         set((s) => ({ cameraMode: s.cameraMode === "third-person" ? "first-person" : "third-person" })),
       adjustMinimapZoom: (delta) =>
@@ -89,6 +122,10 @@ export const useGame = create<GameState>()(
       toggleSound: () => set((s) => ({ soundOn: !s.soundOn })),
       setSfxVolume: (sfxVolume) => set({ sfxVolume }),
       setMusicVolume: (musicVolume) => set({ musicVolume }),
+      setMouseSensitivity: (v) =>
+        set({ mouseSensitivity: Math.max(0.25, Math.min(2.5, Number(v.toFixed(2)))) }),
+      setCameraDistance: (v) =>
+        set({ cameraDistance: Math.max(3.5, Math.min(11.5, Number(v.toFixed(2)))) }),
       setQuality: (quality) => set({ quality }),
       setLanguage: (language) => set({ language }),
       cycleSkin: (step) =>
@@ -104,6 +141,8 @@ export const useGame = create<GameState>()(
         soundOn: s.soundOn,
         sfxVolume: s.sfxVolume,
         musicVolume: s.musicVolume,
+        mouseSensitivity: s.mouseSensitivity,
+        cameraDistance: s.cameraDistance,
         quality: s.quality,
         language: s.language,
         skinIndex: s.skinIndex,

@@ -113,3 +113,161 @@ export function playClick() {
   src.connect(gain).connect(graph.sfxBus);
   src.start();
 }
+
+function getNoiseBuffer(ctx: AudioContext, durationSec: number): AudioBuffer {
+  const len = Math.max(1, Math.floor(ctx.sampleRate * durationSec));
+  const buffer = ctx.createBuffer(1, len, ctx.sampleRate);
+  const data = buffer.getChannelData(0);
+  let seed = 7919;
+  for (let i = 0; i < len; i++) {
+    seed = (seed * 48271) % 2147483647;
+    data[i] = (seed / 2147483647) * 2 - 1;
+  }
+  return buffer;
+}
+
+export function playWeaponShot(
+  category: "assault" | "smg" | "shotgun" | "sniper" | "pistol",
+  distanceScale = 1,
+) {
+  if (!graph || distanceScale <= 0.04) return;
+  const { ctx, sfxBus } = graph;
+  const now = ctx.currentTime;
+  const vol = Math.min(1, distanceScale);
+
+  const profiles = {
+    assault: { dur: 0.14, freq: 185, endFreq: 52, filter: 1700, gain: 0.42 },
+    smg: { dur: 0.085, freq: 260, endFreq: 85, filter: 2200, gain: 0.34 },
+    shotgun: { dur: 0.28, freq: 115, endFreq: 32, filter: 980, gain: 0.62 },
+    sniper: { dur: 0.34, freq: 150, endFreq: 38, filter: 2600, gain: 0.65 },
+    pistol: { dur: 0.11, freq: 240, endFreq: 75, filter: 1950, gain: 0.36 },
+  };
+  const p = profiles[category];
+
+  // Crisp transient noise crack
+  const noise = ctx.createBufferSource();
+  noise.buffer = getNoiseBuffer(ctx, p.dur);
+  const filter = ctx.createBiquadFilter();
+  filter.type = "bandpass";
+  filter.frequency.setValueAtTime(p.filter, now);
+  filter.Q.value = category === "sniper" ? 1.4 : 0.85;
+  const nGain = ctx.createGain();
+  nGain.gain.setValueAtTime(p.gain * vol, now);
+  nGain.gain.exponentialRampToValueAtTime(0.001, now + p.dur);
+  noise.connect(filter).connect(nGain).connect(sfxBus);
+  noise.start(now);
+
+  // Low punch body thump
+  const osc = ctx.createOscillator();
+  osc.type = category === "shotgun" ? "sawtooth" : "triangle";
+  osc.frequency.setValueAtTime(p.freq, now);
+  osc.frequency.exponentialRampToValueAtTime(p.endFreq, now + p.dur * 0.75);
+  const oGain = ctx.createGain();
+  oGain.gain.setValueAtTime(p.gain * 0.65 * vol, now);
+  oGain.gain.exponentialRampToValueAtTime(0.001, now + p.dur * 0.8);
+  osc.connect(oGain).connect(sfxBus);
+  osc.start(now);
+  osc.stop(now + p.dur);
+}
+
+export function playDryFire() {
+  if (!graph) return;
+  const { ctx, sfxBus } = graph;
+  const now = ctx.currentTime;
+  const osc = ctx.createOscillator();
+  osc.type = "square";
+  osc.frequency.setValueAtTime(920, now);
+  osc.frequency.exponentialRampToValueAtTime(340, now + 0.035);
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0.16, now);
+  g.gain.exponentialRampToValueAtTime(0.001, now + 0.04);
+  osc.connect(g).connect(sfxBus);
+  osc.start(now);
+  osc.stop(now + 0.045);
+}
+
+export function playReloadSound(stage: "start" | "complete") {
+  if (!graph) return;
+  const { ctx, sfxBus } = graph;
+  const now = ctx.currentTime;
+  const tones = stage === "start" ? [380, 260] : [480, 740];
+  tones.forEach((hz, idx) => {
+    const start = now + idx * 0.08;
+    const osc = ctx.createOscillator();
+    osc.type = "triangle";
+    osc.frequency.setValueAtTime(hz, start);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.2, start);
+    g.gain.exponentialRampToValueAtTime(0.001, start + 0.07);
+    osc.connect(g).connect(sfxBus);
+    osc.start(start);
+    osc.stop(start + 0.075);
+  });
+}
+
+export function playEquipSound() {
+  if (!graph) return;
+  const { ctx, sfxBus } = graph;
+  const now = ctx.currentTime;
+  const osc = ctx.createOscillator();
+  osc.type = "sine";
+  osc.frequency.setValueAtTime(220, now);
+  osc.frequency.exponentialRampToValueAtTime(460, now + 0.08);
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0.15, now);
+  g.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+  osc.connect(g).connect(sfxBus);
+  osc.start(now);
+  osc.stop(now + 0.095);
+}
+
+export function playPickupSound() {
+  if (!graph) return;
+  const { ctx, sfxBus } = graph;
+  const now = ctx.currentTime;
+  const notes = [520, 780];
+  notes.forEach((hz, i) => {
+    const t = now + i * 0.06;
+    const osc = ctx.createOscillator();
+    osc.type = "triangle";
+    osc.frequency.setValueAtTime(hz, t);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.22, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.11);
+    osc.connect(g).connect(sfxBus);
+    osc.start(t);
+    osc.stop(t + 0.12);
+  });
+}
+
+export function playHealSound() {
+  if (!graph) return;
+  const { ctx, sfxBus } = graph;
+  const now = ctx.currentTime;
+  const osc = ctx.createOscillator();
+  osc.type = "sine";
+  osc.frequency.setValueAtTime(360, now);
+  osc.frequency.exponentialRampToValueAtTime(720, now + 0.24);
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0.22, now);
+  g.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+  osc.connect(g).connect(sfxBus);
+  osc.start(now);
+  osc.stop(now + 0.3);
+}
+
+export function playLandThud(impactStrength = 0.5) {
+  if (!graph) return;
+  const { ctx, sfxBus } = graph;
+  const now = ctx.currentTime;
+  const osc = ctx.createOscillator();
+  osc.type = "sine";
+  osc.frequency.setValueAtTime(115, now);
+  osc.frequency.exponentialRampToValueAtTime(38, now + 0.12);
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(Math.min(0.35, 0.12 + impactStrength * 0.2), now);
+  g.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
+  osc.connect(g).connect(sfxBus);
+  osc.start(now);
+  osc.stop(now + 0.14);
+}

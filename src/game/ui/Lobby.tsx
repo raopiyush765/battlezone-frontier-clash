@@ -19,6 +19,7 @@ import { cn } from "@/lib/utils";
 
 import { MAPS, MODES, PLAYER, SKINS } from "../data";
 import { useT } from "../i18n";
+import { useMultiplayer } from "../multiplayer/multiplayerStore";
 import { useGame, type Panel } from "../store";
 import { IconButton, SettingsButton } from "./controls";
 import { LogoMark, Wordmark } from "./Logo";
@@ -130,6 +131,9 @@ function BottomBar() {
   const setPanel = useGame((s) => s.setPanel);
   const setScreen = useGame((s) => s.setScreen);
   const skin = useGame((s) => SKINS[s.skinIndex] ?? SKINS[0]);
+  const setMultiplayerOpen = useMultiplayer((s) => s.setMultiplayerOpen);
+  const room = useMultiplayer((s) => s.room);
+  const invitesCount = useMultiplayer((s) => s.invites.length);
   return (
     <div className="pointer-events-auto relative flex flex-wrap items-end justify-between gap-3">
       <div
@@ -171,13 +175,33 @@ function BottomBar() {
           </button>
         </div>
       </div>
-      <button
-        type="button"
-        onClick={() => setScreen("loading")}
-        className="play-button hud-cut ml-auto px-12 py-3 font-display text-5xl leading-none font-bold tracking-widest sm:px-16 sm:py-4 sm:text-6xl"
-      >
-        <span className="block pt-1.5">{t("play")}</span>
-      </button>
+      <div className="ml-auto flex flex-wrap items-end gap-2.5">
+        <button
+          type="button"
+          onClick={() => setMultiplayerOpen(true)}
+          className="hud-button hud-cut relative flex items-center gap-2.5 border-primary/70 px-5 py-3 font-display text-3xl leading-none tracking-widest uppercase sm:px-7 sm:py-4 sm:text-4xl"
+        >
+          <Users className="size-6 shrink-0 text-primary" />
+          <span className="block pt-1">{t("multiplayer")}</span>
+          {room ? (
+            <span className="ml-1 bg-emerald-500/25 px-1.5 py-0.5 font-mono text-xs text-emerald-300">
+              {room.players.length}/{room.maxPlayers}
+            </span>
+          ) : null}
+          {invitesCount > 0 ? (
+            <span className="absolute -top-1.5 -right-1.5 grid size-5 place-items-center bg-primary font-sans text-[11px] font-bold text-primary-foreground">
+              {invitesCount}
+            </span>
+          ) : null}
+        </button>
+        <button
+          type="button"
+          onClick={() => setScreen("loading")}
+          className="play-button hud-cut px-12 py-3 font-display text-5xl leading-none font-bold tracking-widest sm:px-16 sm:py-4 sm:text-6xl"
+        >
+          <span className="block pt-1.5">{t("play")}</span>
+        </button>
+      </div>
     </div>
   );
 }

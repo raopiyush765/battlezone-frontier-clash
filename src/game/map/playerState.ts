@@ -1,3 +1,4 @@
+import type { LocomotionState } from "./characterAnim";
 import { DEFAULT_SPAWN } from "./mapData";
 import { getWalkableSurfaceHeight } from "./mapTerrain";
 
@@ -17,12 +18,16 @@ type PlayerRuntime = {
   sprinting: boolean;
   grounded: boolean;
   speed: number;
+  locomotion: LocomotionState;
+  landTimer: number;
   waypoint: Waypoint;
   pendingTeleport: { x: number; z: number } | null;
   joyX: number;
   joyY: number;
   touchSprint: boolean;
   touchJumpQueued: boolean;
+  touchFire: boolean;
+  touchAim: boolean;
   lookDeltaX: number;
   lookDeltaY: number;
 };
@@ -45,12 +50,16 @@ export const playerRuntime: PlayerRuntime = {
   sprinting: false,
   grounded: true,
   speed: 0,
+  locomotion: "idle",
+  landTimer: 0,
   waypoint: null,
   pendingTeleport: null,
   joyX: 0,
   joyY: 0,
   touchSprint: false,
   touchJumpQueued: false,
+  touchFire: false,
+  touchAim: false,
   lookDeltaX: 0,
   lookDeltaY: 0,
 };
@@ -75,4 +84,31 @@ export function resetPlayerToDefault() {
 
 export function teleportPlayerTo(x: number, z: number) {
   playerRuntime.pendingTeleport = { x, z };
+}
+
+export function setPlayerSpawn(x: number, y: number, z: number, yaw: number) {
+  playerRuntime.x = x;
+  playerRuntime.y = y;
+  playerRuntime.z = z;
+  playerRuntime.vx = 0;
+  playerRuntime.vy = 0;
+  playerRuntime.vz = 0;
+  playerRuntime.yaw = yaw;
+  playerRuntime.pitch = 0.24;
+  playerRuntime.charYaw = yaw;
+  playerRuntime.moving = false;
+  playerRuntime.sprinting = false;
+  playerRuntime.grounded = true;
+  playerRuntime.speed = 0;
+  playerRuntime.pendingTeleport = null;
+}
+
+export function applyServerCorrection(x: number, y: number, z: number) {
+  playerRuntime.x = x;
+  playerRuntime.y = y;
+  playerRuntime.z = z;
+  playerRuntime.vx = 0;
+  playerRuntime.vy = 0;
+  playerRuntime.vz = 0;
+  playerRuntime.pendingTeleport = null;
 }

@@ -5,6 +5,8 @@ import { useT } from "../i18n";
 import { getBakedIslandMap, mapNormToWorld, worldToMapNorm } from "../map/mapCanvas";
 import { MAP_LOCATIONS, type MapLocation } from "../map/mapData";
 import { playerRuntime, teleportPlayerTo } from "../map/playerState";
+import { useMultiplayer } from "../multiplayer/multiplayerStore";
+import { getRemotePlayersIterable } from "../multiplayer/remotePlayers";
 import { useGame } from "../store";
 
 const CANVAS_SIZE = 720;
@@ -14,6 +16,7 @@ export function FullMapModal() {
   const open = useGame((s) => s.fullMapOpen);
   const setOpen = useGame((s) => s.setFullMapOpen);
   const currentLocation = useGame((s) => s.currentLocation);
+  const inMultiplayerMatch = useMultiplayer((s) => s.inMultiplayerMatch);
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [zoom, setZoom] = useState(1);
@@ -107,6 +110,31 @@ export function FullMapModal() {
           ctx.strokeStyle = "#0f172a";
           ctx.lineWidth = 2 / zoom;
           ctx.stroke();
+        }
+
+        // Connected remote multiplayer players
+        for (const rp of getRemotePlayersIterable()) {
+          const rNorm = worldToMapNorm(rp.rx, rp.rz);
+          const rx = rNorm.u * w;
+          const ry = rNorm.v * h;
+
+          ctx.beginPath();
+          ctx.arc(rx, ry, 6.5 / Math.sqrt(zoom), 0, Math.PI * 2);
+          ctx.fillStyle = "#38bdf8";
+          ctx.fill();
+          ctx.strokeStyle = "#ffffff";
+          ctx.lineWidth = 1.6 / zoom;
+          ctx.stroke();
+
+          const rFont = Math.max(9, Math.round(11 / Math.sqrt(zoom)));
+          ctx.font = `700 ${rFont}px Rajdhani, sans-serif`;
+          ctx.textAlign = "center";
+          ctx.textBaseline = "bottom";
+          ctx.lineWidth = 3 / Math.sqrt(zoom);
+          ctx.strokeStyle = "rgba(8, 15, 24, 0.92)";
+          ctx.strokeText(rp.username, rx, ry - 8 / Math.sqrt(zoom));
+          ctx.fillStyle = "#bae6fd";
+          ctx.fillText(rp.username, rx, ry - 8 / Math.sqrt(zoom));
         }
 
         // Player directional marker & view cone
@@ -298,7 +326,7 @@ export function FullMapModal() {
               className="aspect-square max-h-full max-w-full cursor-crosshair touch-none"
             />
             <p className="pointer-events-none absolute bottom-2 left-1/2 -translate-x-1/2 bg-background/85 px-3 py-1 text-xs font-semibold tracking-wider text-muted-foreground">
-              {t("mapHint")}
+              {inMultiplayerMatch ? t("serverAuthMapHint") : t("mapHint")}
             </p>
           </div>
 
@@ -324,14 +352,28 @@ export function FullMapModal() {
                     </div>
                     <p className="mt-0.5 truncate text-xs text-muted-foreground">{loc.subtitle}</p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => handleDeployToLocation(loc)}
-                    className="hud-button flex shrink-0 items-center gap-1 px-2.5 py-1.5 text-xs font-bold tracking-wider uppercase"
-                  >
-                    <Navigation className="size-3.5 text-primary" />
-                    {t("deployHere")}
-                  </button>
+                  {inMultiplayerMatch ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        playerRuntime.waypoint = { x: loc.x, z: loc.z };
+                        setHasWaypoint(true);
+                      }}
+                      className="hud-button flex shrink-0 items-center gap-1 px-2.5 py-1.5 text-xs font-bold tracking-wider uppercase"
+                    >
+                      <MapPin className="size-3.5 text-primary" />
+                      {t("map")}
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => handleDeployToLocation(loc)}
+                      className="hud-button flex shrink-0 items-center gap-1 px-2.5 py-1.5 text-xs font-bold tracking-wider uppercase"
+                    >
+                      <Navigation className="size-3.5 text-primary" />
+                      {t("deployHere")}
+                    </button>
+                  )}
                 </div>
               );
             })}

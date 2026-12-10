@@ -178,3 +178,63 @@ export function resolvePlayerCollisions(
 export function getColliderCount(): number {
   return solidColliders.length;
 }
+
+/**
+ * Steps along the camera boom from shoulder pivot to desired camera position and stops
+ * cleanly before intersecting any building collider or terrain surface.
+ */
+export function resolveCameraCollision(
+  pivotX: number,
+  pivotY: number,
+  pivotZ: number,
+  goalX: number,
+  goalY: number,
+  goalZ: number,
+  getTerrainY: (x: number, z: number) => number,
+): { x: number; y: number; z: number } {
+  const dx = goalX - pivotX;
+  const dy = goalY - pivotY;
+  const dz = goalZ - pivotZ;
+  const totalDist = Math.hypot(dx, dy, dz);
+  if (totalDist < 0.2) {
+    return { x: goalX, y: goalY, z: goalZ };
+  }
+
+  const steps = Math.max(8, Math.ceil(totalDist / 0.45));
+  const pad = 0.42;
+  let safeT = 1;
+
+  for (let i = 1; i <= steps; i++) {
+    const t = i / steps;
+    const sx = pivotX + dx * t;
+    const sy = pivotY + dy * t;
+    const sz = pivotZ + dz * t;
+
+    let hit = false;
+    for (const box of solidColliders) {
+      if (
+        sx >= box.minX - pad &&
+        sx <= box.maxX + pad &&
+        sy >= box.minY - pad &&
+        sy <= box.maxY + pad &&
+        sz >= box.minZ - pad &&
+        sz <= box.maxZ + pad
+      ) {
+        hit = true;
+        break;
+      }
+    }
+
+    if (hit) {
+      safeT = Math.max(0.18, (i - 1) / steps);
+      break;
+    }
+  }
+
+  const outX = pivotX + dx * safeT;
+  const outZ = pivotZ + dz * safeT;
+  const minTerrainY = getTerrainY(outX, outZ) + 0.65;
+  const outY = Math.max(minTerrainY, pivotY + dy * safeT);
+
+  return { x: outX, y: outY, z: outZ };
+}

@@ -6,6 +6,7 @@ import { cn } from "@/lib/utils";
 import { MAPS, SKINS, WEAPONS } from "../data";
 import { useT } from "../i18n";
 import { useGame } from "../store";
+import { FriendsPanel } from "./FriendsPanel";
 
 function Later({ text }: { text: string }) {
   return (
@@ -125,7 +126,7 @@ export function InfoDialog() {
         {panel === "maps" ? <MapList /> : null}
         {panel === "weapons" ? <WeaponList /> : null}
         {panel === "mail" ? <Later text={t("noMail")} /> : null}
-        {panel === "friends" ? <Later text={t("friendsSoon")} /> : null}
+        {panel === "friends" ? <FriendsPanel /> : null}
         {panel === "store" || panel === "inventory" || panel === "events" ? (
           <Later text={t("laterPhase")} />
         ) : null}

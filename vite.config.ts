@@ -9,7 +9,10 @@
 // You can pass additional config via defineConfig({ vite: { ... }, etc... }) if needed.
 import { defineConfig } from "@lovable.dev/vite-tanstack-config";
 
+import { multiplayerSocketPlugin } from "./server/viteSocketPlugin";
+
 export default defineConfig({
+  plugins: [multiplayerSocketPlugin()],
   tanstackStart: {
     // Redirect TanStack Start's bundled server entry to src/server.ts (our SSR error wrapper).
     // nitro/vite builds from this

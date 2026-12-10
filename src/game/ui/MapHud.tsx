@@ -3,7 +3,11 @@ import {
   Eye,
   Maximize2,
   Minus,
+  Pause,
   Plus,
+  Users,
+  Wifi,
+  WifiOff,
 } from "lucide-react";
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 
@@ -11,6 +15,9 @@ import { useT } from "../i18n";
 import { getBakedIslandMap, worldToMapNorm } from "../map/mapCanvas";
 import { getLocationById, MAP_LOCATIONS } from "../map/mapData";
 import { playerRuntime } from "../map/playerState";
+import { useMultiplayer } from "../multiplayer/multiplayerStore";
+import { getRemotePlayersIterable } from "../multiplayer/remotePlayers";
+import { leaveRoom } from "../multiplayer/socketClient";
 import { useGame } from "../store";
 import { FullscreenButton, IconButton, SettingsButton, SoundButton } from "./controls";
 
@@ -184,6 +191,21 @@ function InteractiveMinimap() {
           ctx.arc(cx, cy, 4.5, 0, Math.PI * 2);
           ctx.fillStyle = "#f59e0b";
           ctx.fill();
+        }
+
+        // Connected multiplayer remote players
+        for (const rp of getRemotePlayersIterable()) {
+          const rNorm = worldToMapNorm(rp.rx, rp.rz);
+          const rx = ((rNorm.u * baseMap.width - sx) / srcSize) * size;
+          const ry = ((rNorm.v * baseMap.height - sy) / srcSize) * size;
+          if (rx < -10 || rx > size + 10 || ry < -10 || ry > size + 10) continue;
+          ctx.beginPath();
+          ctx.arc(rx, ry, 4.2, 0, Math.PI * 2);
+          ctx.fillStyle = "#38bdf8";
+          ctx.fill();
+          ctx.strokeStyle = "#082f49";
+          ctx.lineWidth = 1.4;
+          ctx.stroke();
         }
 
         // Player directional cone + arrow at center
@@ -415,24 +437,46 @@ export function MapHud() {
   const currentLocationId = useGame((s) => s.currentLocation);
   const cameraMode = useGame((s) => s.cameraMode);
   const toggleCameraMode = useGame((s) => s.toggleCameraMode);
+  const togglePaused = useGame((s) => s.togglePaused);
+  const fullMapOpen = useGame((s) => s.fullMapOpen);
+  const paused = useGame((s) => s.paused);
+  const inventoryOpen = useGame((s) => s.inventoryOpen);
   const setScreen = useGame((s) => s.setScreen);
+  const inMultiplayerMatch = useMultiplayer((s) => s.inMultiplayerMatch);
+  const room = useMultiplayer((s) => s.room);
+  const connectionStatus = useMultiplayer((s) => s.connectionStatus);
+  const pingMs = useMultiplayer((s) => s.pingMs);
+  const remotePlayerCount = useMultiplayer((s) => s.remotePlayerCount);
+  const multiplayerOpen = useMultiplayer((s) => s.multiplayerOpen);
 
   const loc = currentLocationId ? getLocationById(currentLocationId) : undefined;
+  const totalOnline = remotePlayerCount + 1;
+  const hideTouch = fullMapOpen || paused || inventoryOpen || multiplayerOpen;
+
+  function handleExitToLobby() {
+    if (inMultiplayerMatch || room) {
+      void leaveRoom();
+    }
+    setScreen("lobby");
+  }
 
   return (
     <div className="pointer-events-none absolute inset-0 z-10 flex flex-col justify-between p-3 sm:p-5">
       {/* Top Row: Location Info + Compass + Minimap & Action Controls */}
       <div className="grid grid-cols-[1fr_auto_1fr] items-start gap-2">
-        {/* Top-Left: Back to Lobby + Active Named Location Badge */}
+        {/* Top-Left: Pause + Exit + Active Named Location Badge */}
         <div className="pointer-events-auto flex flex-col items-start gap-2">
-          <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <IconButton icon={Pause} label={t("paused")} onClick={togglePaused} />
             <button
               type="button"
-              onClick={() => setScreen("lobby")}
+              onClick={handleExitToLobby}
               className="hud-button hud-cut flex h-10 items-center gap-1.5 px-3 font-display text-xl leading-none tracking-wider uppercase sm:h-11"
             >
               <ArrowLeft className="size-4 text-primary" />
-              <span className="hidden pt-0.5 sm:inline">{t("backToLobby")}</span>
+              <span className="hidden pt-0.5 sm:inline">
+                {inMultiplayerMatch ? t("leaveMatch") : t("backToLobby")}
+              </span>
             </button>
             <IconButton
               icon={Eye}
@@ -457,6 +501,34 @@ export function MapHud() {
               <CoordsReadout />
             </div>
           </div>
+
+          {inMultiplayerMatch ? (
+            <div className="flex flex-wrap items-center gap-2 border border-sky-500/40 bg-card/90 px-3 py-1.5 text-xs font-bold tracking-wider uppercase">
+              <span className="flex items-center gap-1 text-sky-300">
+                <Users className="size-3.5" />
+                {t("liveSquad")}: {totalOnline}/{room?.maxPlayers ?? 20}
+              </span>
+              {room ? <span className="font-mono text-primary-glow">{room.code}</span> : null}
+              <span
+                className={
+                  connectionStatus === "connected"
+                    ? "flex items-center gap-1 text-emerald-300"
+                    : "flex items-center gap-1 text-amber-300"
+                }
+              >
+                {connectionStatus === "connected" ? (
+                  <Wifi className="size-3.5" />
+                ) : (
+                  <WifiOff className="size-3.5" />
+                )}
+                {connectionStatus === "connected"
+                  ? pingMs !== null
+                    ? `${pingMs}ms`
+                    : t("connected")
+                  : t("reconnecting")}
+              </span>
+            </div>
+          ) : null}
         </div>
 
         {/* Top-Center: Tactical Compass */}
@@ -468,13 +540,13 @@ export function MapHud() {
 
       {/* Bottom Desktop Controls Strip */}
       <div className="hidden justify-center lg:flex">
-        <div className="border border-border bg-card/80 px-4 py-1.5 text-xs font-semibold tracking-widest text-foreground/90 uppercase">
-          {t("controlsHint")}
+        <div className="border border-border bg-card/80 px-4 py-1 text-[11px] font-semibold tracking-wider text-foreground/90 uppercase">
+          {t("fullControlsHint")}
         </div>
       </div>
 
-      {/* Mobile Touch Controls */}
-      <MobileTouchControls />
+      {/* Mobile Touch Controls (hidden when modals open) */}
+      {hideTouch ? null : <MobileTouchControls />}
     </div>
   );
 }
