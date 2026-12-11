@@ -111,6 +111,7 @@ function RemotePlayerAvatar({ playerId }: { playerId: string }) {
       p.rz += (goalZ - p.rz) * alpha;
       p.rYaw += shortestAngleDiff(p.rYaw, p.charYaw) * Math.min(1, dt * 14);
     }
+    p.rAimPitch += (p.aimPitch - p.rAimPitch) * Math.min(1, dt * 14);
 
     // Advance remote animation timers
     p.firingTimer = Math.max(0, p.firingTimer - dt);
@@ -144,6 +145,7 @@ function RemotePlayerAvatar({ playerId }: { playerId: string }) {
     anim.reloadProgress = p.reloadProgress;
     anim.equipProgress = p.equipProgress;
     anim.aiming = p.aiming;
+    anim.aimPitch = p.rAimPitch;
 
     if (
       p.username !== lastMetaRef.current.username ||

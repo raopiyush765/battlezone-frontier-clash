@@ -1,17 +1,49 @@
 import { useFrame } from "@react-three/fiber";
-import { useEffect, useMemo, useRef, type RefObject } from "react";
+import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import * as THREE from "three";
 
 import { SKINS } from "../data";
 import type { CharacterAnimRuntime } from "../map/characterAnim";
 import { useGame } from "../store";
 import type { WeaponId } from "../weapons/weaponData";
-import { WeaponModel3D } from "../weapons/WeaponModels";
+import { WEAPON_GRIPS } from "../weapons/weaponGrips";
+import { lerp, solveArm, type V3 } from "./armIk";
+import {
+  ARM,
+  BELT_LEFT,
+  computeReloadLeftWrist,
+  holdPose,
+  mixPose,
+  REST_LEFT,
+  REST_RIGHT,
+  wristTargets,
+  type HoldPose,
+} from "./holdPose";
+import {
+  createRobotMixerRig,
+  disposeRobotMixer,
+  setBoneQuatFromSegment,
+  stepRobotMixer,
+} from "./robotAnimMixer";
+import { ArticulatedRobotArm, type RobotMaterials } from "./RobotArmRig";
+import { createWeaponSwitchState, stepWeaponSwitch } from "./weaponSwitch";
 
 const HEAD_SEGMENTS = 10;
 const TORSO_SEGMENTS = 8;
 
-function createRobotMaterials() {
+// Module-scope scratch math helpers for zero-GC per-frame IK & bone transforms
+const _qUpperR = new THREE.Quaternion();
+const _qForeR = new THREE.Quaternion();
+const _qUpperL = new THREE.Quaternion();
+const _qForeL = new THREE.Quaternion();
+const _qWeapon = new THREE.Quaternion();
+const _qLocal = new THREE.Quaternion();
+const _qInv = new THREE.Quaternion();
+const _eulerWep = new THREE.Euler(0, 0, 0, "YXZ");
+const _eulerMixChest = new THREE.Euler(0, 0, 0, "YXZ");
+const _eulerMixWep = new THREE.Euler(0, 0, 0, "YXZ");
+
+function createRobotMaterials(): RobotMaterials {
   const armor = new THREE.MeshStandardMaterial({
     color: SKINS[0]?.armor ?? "#5d6b3a",
     roughness: 0.55,
@@ -38,8 +70,6 @@ function createRobotMaterials() {
   });
   return { armor, frame, darkTrim, eye };
 }
-
-type RobotMaterials = ReturnType<typeof createRobotMaterials>;
 
 function createRobotGeometries() {
   const headPoints = [
@@ -188,15 +218,12 @@ function RobotLeg({
 }) {
   return (
     <group ref={legRef} position={[side * 0.21, 0.48, 0]}>
-      {/* Skinny leg strut extending downward from hip pivot */}
       <mesh position={[side * 0.005, -0.165, 0]} rotation-z={side * 0.07} material={mats.armor} castShadow>
         <cylinderGeometry args={[0.026, 0.024, 0.34, 6]} />
       </mesh>
-      {/* Faceted ankle ball joint */}
       <mesh position={[side * 0.02, -0.335, 0]} material={mats.armor} castShadow>
         <icosahedronGeometry args={[0.06, 1]} />
       </mesh>
-      {/* Pyramidal wedge foot sitting flush at y = 0 when hip is at 0.48 */}
       <mesh
         position={[side * 0.025, -0.425, 0.01]}
         rotation-y={Math.PI / 4}
@@ -207,100 +234,6 @@ function RobotLeg({
       >
         <cylinderGeometry args={[0.048, 0.125, 0.11, 4]} />
       </mesh>
-    </group>
-  );
-}
-
-function RobotArm({
-  side,
-  mats,
-  equippedWeapon,
-  armRef,
-  weaponMountRef,
-  muzzleFlashRef,
-}: {
-  side: -1 | 1;
-  mats: RobotMaterials;
-  equippedWeapon: WeaponId | null;
-  armRef: RefObject<THREE.Group | null>;
-  weaponMountRef?: RefObject<THREE.Group | null>;
-  muzzleFlashRef?: RefObject<THREE.Group | null>;
-}) {
-  const isRight = side === -1;
-  return (
-    <group
-      ref={armRef}
-      position={[side * 0.31, 0.46, 0.01]}
-      rotation={isRight ? [0.16, 0.18, -0.18] : [0.22, -0.18, 0.24]}
-    >
-      <mesh position={[side * -0.01, 0, 0]} rotation-z={Math.PI / 2} material={mats.darkTrim} castShadow>
-        <cylinderGeometry args={[0.105, 0.105, 0.055, 8]} />
-      </mesh>
-      <mesh position={[side * 0.045, 0, 0]} rotation-z={Math.PI / 2} material={mats.armor} castShadow>
-        <cylinderGeometry args={[0.062, 0.062, 0.095, 6]} />
-      </mesh>
-      <mesh
-        position={[side * 0.105, -0.135, 0.01]}
-        rotation-z={side * 0.24}
-        material={mats.armor}
-        castShadow
-      >
-        <cylinderGeometry args={[0.024, 0.022, 0.29, 6]} />
-      </mesh>
-
-      <group
-        position={[side * 0.15, -0.27, 0.025]}
-        rotation={isRight ? [-0.42, 0.22, 0.14] : [-0.5, -0.25, -0.32]}
-      >
-        <mesh material={mats.armor} castShadow>
-          <icosahedronGeometry args={[0.072, 1]} />
-        </mesh>
-        <mesh position={[0, -0.1, 0.015]} material={mats.armor} castShadow receiveShadow>
-          <cylinderGeometry args={[0.066, 0.102, 0.18, 8]} />
-        </mesh>
-        <mesh position={[0, -0.185, 0.02]} rotation-y={Math.PI / 8} material={mats.darkTrim} castShadow>
-          <cylinderGeometry args={[0.175, 0.155, 0.065, 8]} />
-        </mesh>
-        <mesh position={[0, -0.345, 0.025]} rotation-y={Math.PI / 8} material={mats.armor} castShadow receiveShadow>
-          <cylinderGeometry args={[0.156, 0.178, 0.3, 8]} />
-        </mesh>
-
-        <group position={[0, -0.5, 0.03]}>
-          <mesh position={[side * 0.03, -0.035, 0.02]} rotation-z={side * -0.18} material={mats.armor} castShadow>
-            <boxGeometry args={[0.155, 0.145, 0.2]} />
-          </mesh>
-          {([-0.062, 0, 0.062] as const).map((zOff) => (
-            <group key={zOff} position={[side * -0.02, -0.115, zOff]}>
-              <mesh rotation-z={side * 0.55} material={mats.darkTrim} castShadow>
-                <boxGeometry args={[0.12, 0.056, 0.05]} />
-              </mesh>
-              <mesh position={[side * -0.072, 0.024, 0]} rotation-z={side * 1.15} material={mats.darkTrim} castShadow>
-                <boxGeometry args={[0.088, 0.05, 0.046]} />
-              </mesh>
-            </group>
-          ))}
-          <mesh position={[side * -0.08, -0.015, 0.1]} rotation-z={side * 0.35} material={mats.darkTrim} castShadow>
-            <boxGeometry args={[0.082, 0.068, 0.062]} />
-          </mesh>
-
-          {isRight && equippedWeapon ? (
-            <group
-              ref={weaponMountRef ?? null}
-              position={[0.04, -0.02, 0.16]}
-              rotation={[-0.36, 0.22, -0.1]}
-              scale={1.08}
-            >
-              <WeaponModel3D weaponId={equippedWeapon} showMuzzleFlash={false} />
-              <group ref={muzzleFlashRef ?? null} visible={false} position={[0, 0.03, 0.62]}>
-                <mesh rotation-x={Math.PI / 2}>
-                  <coneGeometry args={[0.13, 0.3, 5]} />
-                  <meshBasicMaterial color="#ffe066" transparent opacity={0.92} />
-                </mesh>
-              </group>
-            </group>
-          ) : null}
-        </group>
-      </group>
     </group>
   );
 }
@@ -321,24 +254,46 @@ export function RobotModel({
   const root = useRef<THREE.Group>(null);
   const body = useRef<THREE.Group>(null);
   const head = useRef<THREE.Group>(null);
-  const leftArm = useRef<THREE.Group>(null);
-  const rightArm = useRef<THREE.Group>(null);
   const leftLeg = useRef<THREE.Group>(null);
   const rightLeg = useRef<THREE.Group>(null);
   const leftBrow = useRef<THREE.Mesh>(null);
   const rightBrow = useRef<THREE.Mesh>(null);
-  const weaponMount = useRef<THREE.Group>(null);
+
+  // Articulated 3-joint bone refs for both arms + weapon recoil/muzzle
+  const rightUpper = useRef<THREE.Group>(null);
+  const rightElbow = useRef<THREE.Group>(null);
+  const rightWrist = useRef<THREE.Group>(null);
+  const leftUpper = useRef<THREE.Group>(null);
+  const leftElbow = useRef<THREE.Group>(null);
+  const leftWrist = useRef<THREE.Group>(null);
+  const weaponRecoil = useRef<THREE.Group>(null);
   const muzzleFlash = useRef<THREE.Group>(null);
+
   const stridePhaseRef = useRef(0);
+  const desiredWeaponRef = useRef<WeaponId | null>(equippedWeapon);
+  const switchStateRef = useRef(createWeaponSwitchState(equippedWeapon));
+  const [displayedWeapon, setDisplayedWeapon] = useState<WeaponId | null>(equippedWeapon);
+
+  const smoothPoseRef = useRef<HoldPose>(
+    holdPose(equippedWeapon ? WEAPON_GRIPS[equippedWeapon].hold : "rifle", "idle"),
+  );
+  const smoothLeftWristRef = useRef<V3>([0.2, 0.1, 0.45]);
+  const smoothRightWristRef = useRef<V3>([-0.15, 0.1, 0.35]);
 
   const mats = useMemo(() => createRobotMaterials(), []);
   const geos = useMemo(() => createRobotGeometries(), []);
+  const mixerRig = useMemo(() => createRobotMixerRig(), []);
   const skin = SKINS[skinIndex] ?? SKINS[0];
   const setSceneReady = useGame((s) => s.setSceneReady);
 
   useEffect(() => {
+    desiredWeaponRef.current = equippedWeapon;
+  }, [equippedWeapon]);
+
+  useEffect(() => {
     if (notifyReady) setSceneReady();
     return () => {
+      disposeRobotMixer(mixerRig);
       mats.armor.dispose();
       mats.frame.dispose();
       mats.darkTrim.dispose();
@@ -347,7 +302,7 @@ export function RobotModel({
       geos.headJaw.dispose();
       geos.torsoShell.dispose();
     };
-  }, [mats, geos, notifyReady, setSceneReady]);
+  }, [mats, geos, mixerRig, notifyReady, setSceneReady]);
 
   useEffect(() => {
     if (!skin) return;
@@ -365,117 +320,56 @@ export function RobotModel({
     const aiming = anim?.aiming ?? false;
     const firing = anim ? anim.firingTimer > 0 : false;
     const reloadP = anim?.reloadProgress ?? 0;
-    const equipP = anim?.equipProgress ?? 1;
+    const aimPitch = anim?.aimPitch ?? 0;
 
-    // Advance leg/arm stride phase smoothly with ground velocity
+    // 1. Step Three.js AnimationMixer (cross-fades idle breathing, walk, run, sprint, jump, fall, land clips)
+    stepRobotMixer(mixerRig, loco, dt);
+    _eulerMixChest.setFromQuaternion(mixerRig.chestOffset.quaternion, "YXZ");
+    _eulerMixWep.setFromQuaternion(mixerRig.weaponOffset.quaternion, "YXZ");
+
+    // 2. Step two-phase holster -> swap -> draw weapon switching (swaps mesh cleanly at lowered hip midpoint)
+    const sw = stepWeaponSwitch(switchStateRef.current, desiredWeaponRef.current, dt);
+    if (sw.displayedChanged) {
+      setDisplayedWeapon(switchStateRef.current.displayedWeapon);
+    }
+    const activeWepId = switchStateRef.current.displayedWeapon;
+
+    // 3. Advance leg stride phase smoothly with locomotion speed
     if (loco === "walk" || loco === "run" || loco === "sprint") {
       const rate = loco === "sprint" ? 13.5 : loco === "run" ? 9.8 : 6.4;
       stridePhaseRef.current += dt * rate;
     }
+    const sinP = Math.sin(stridePhaseRef.current);
+    const smooth = 1 - Math.exp(-15 * dt);
 
-    const phase = stridePhaseRef.current;
-    const sinP = Math.sin(phase);
-    const cosP = Math.cos(phase);
-    const smooth = 1 - Math.exp(-14 * dt);
+    // 4. Torso & leg kinematics driven by AnimationMixer + locomotion state
+    const bodyY = 0.48 + mixerRig.chestOffset.position.y;
+    const combatSteady = aiming || firing ? 0.38 : 1;
+    const bodyPitch = _eulerMixChest.x * (aiming ? 0.4 : 1) + (aiming || firing ? aimPitch * 0.25 : 0);
+    const bodyRoll = _eulerMixChest.z * combatSteady;
+    const bodyYaw = _eulerMixChest.y * combatSteady;
 
-    // Target transforms for torso, legs, arms, head
-    let bodyY = 0.48 + Math.sin(t * 2.1) * 0.018;
-    let bodyPitch = 0;
-    let bodyRoll = Math.sin(t * 1.05) * 0.025;
-    let bodyYaw = 0;
     let lLegPitch = 0;
     let rLegPitch = 0;
-    let lArmPitch = 0.22 + Math.sin(t * 2.1 + 0.5) * 0.04;
-    let rArmPitch = 0.16 + Math.sin(t * 2.1 - 0.4) * 0.035;
-    let rArmYaw = 0.18;
-    let lArmRoll = 0.24;
-    let rArmRoll = -0.18;
-
     if (loco === "walk") {
-      bodyY = 0.48 + Math.abs(sinP) * 0.04;
-      bodyPitch = 0.06;
-      bodyRoll = sinP * 0.04;
-      bodyYaw = sinP * 0.07;
       lLegPitch = sinP * 0.46;
       rLegPitch = -sinP * 0.46;
-      lArmPitch = 0.18 - sinP * 0.38;
-      rArmPitch = 0.04 + sinP * 0.2;
     } else if (loco === "run") {
-      bodyY = 0.48 + Math.abs(sinP) * 0.075;
-      bodyPitch = 0.14;
-      bodyRoll = sinP * 0.065;
-      bodyYaw = sinP * 0.11;
       lLegPitch = sinP * 0.72;
       rLegPitch = -sinP * 0.72;
-      lArmPitch = 0.12 - sinP * 0.62;
-      rArmPitch = -0.08 + sinP * 0.28;
     } else if (loco === "sprint") {
-      bodyY = 0.46 + Math.abs(sinP) * 0.105;
-      bodyPitch = 0.24;
-      bodyRoll = sinP * 0.085;
-      bodyYaw = sinP * 0.14;
       lLegPitch = sinP * 0.94;
       rLegPitch = -sinP * 0.94;
-      lArmPitch = 0.05 - sinP * 0.85;
-      rArmPitch = -0.22 + cosP * 0.24;
     } else if (loco === "jump") {
-      bodyY = 0.54;
-      bodyPitch = -0.1;
-      bodyRoll = 0;
       lLegPitch = -0.45;
       rLegPitch = 0.35;
-      lArmPitch = -0.42;
-      rArmPitch = -0.3;
-      lArmRoll = 0.44;
-      rArmRoll = -0.34;
     } else if (loco === "fall") {
-      bodyY = 0.52;
-      bodyPitch = 0.12;
-      bodyRoll = 0;
       lLegPitch = 0.32;
       rLegPitch = -0.25;
-      lArmPitch = -0.62;
-      rArmPitch = -0.42;
-      lArmRoll = 0.55;
-      rArmRoll = -0.42;
     } else if (loco === "land") {
       const impact = Math.min(1, (anim?.landTimer ?? 0) / 0.22);
-      bodyY = 0.48 - impact * 0.12;
-      bodyPitch = impact * 0.18;
       lLegPitch = -impact * 0.32;
       rLegPitch = impact * 0.28;
-      lArmRoll = 0.24 + impact * 0.28;
-      rArmRoll = -0.18 - impact * 0.22;
-    }
-
-    // Aim / Combat raise posture
-    if (aiming || firing) {
-      rArmPitch = -0.78;
-      rArmYaw = 0.04;
-      rArmRoll = -0.08;
-      lArmPitch = -0.35;
-      bodyPitch = Math.min(bodyPitch, 0.08);
-    }
-
-    // Firing recoil kick
-    const recoil = firing ? Math.min(1, (anim?.firingTimer ?? 0) / 0.09) : 0;
-    if (recoil > 0) {
-      rArmPitch -= recoil * 0.22;
-    }
-
-    // Reload animation: dip weapon, tilt mag well, then rack back up
-    if (reloadP > 0) {
-      const dip = Math.sin(reloadP * Math.PI);
-      rArmPitch = -0.3 + dip * 0.55;
-      rArmYaw = 0.18 + dip * 0.45;
-      lArmPitch = -0.55 * dip;
-      lArmRoll = 0.24 - dip * 0.35;
-    }
-
-    // Equip raise transition
-    if (equipP < 1) {
-      const lower = 1 - equipP;
-      rArmPitch += lower * 0.72;
     }
 
     if (body.current) {
@@ -484,43 +378,171 @@ export function RobotModel({
       body.current.rotation.z += (bodyRoll - body.current.rotation.z) * smooth;
       body.current.rotation.y += (bodyYaw - body.current.rotation.y) * smooth;
     }
-
     if (leftLeg.current) {
       leftLeg.current.rotation.x += (lLegPitch - leftLeg.current.rotation.x) * smooth;
     }
     if (rightLeg.current) {
       rightLeg.current.rotation.x += (rLegPitch - rightLeg.current.rotation.x) * smooth;
     }
-    if (leftArm.current) {
-      leftArm.current.rotation.x += (lArmPitch - leftArm.current.rotation.x) * smooth;
-      leftArm.current.rotation.z += (lArmRoll - leftArm.current.rotation.z) * smooth;
-    }
-    if (rightArm.current) {
-      rightArm.current.rotation.x += (rArmPitch - rightArm.current.rotation.x) * smooth;
-      rightArm.current.rotation.y += (rArmYaw - rightArm.current.rotation.y) * smooth;
-      rightArm.current.rotation.z += (rArmRoll - rightArm.current.rotation.z) * smooth;
+
+    // 5. Two-handed weapon hold pose blending & two-bone arm IK solver
+    const recoil = firing ? Math.min(1, (anim?.firingTimer ?? 0) / 0.09) : 0;
+
+    if (activeWepId) {
+      const grips = WEAPON_GRIPS[activeWepId];
+      const holdClass = grips.hold;
+      let targetPose = holdPose(holdClass, loco);
+
+      if (aiming || firing) {
+        const aimPose = holdPose(holdClass, "aim");
+        targetPose = mixPose(targetPose, aimPose, aiming ? 1 : 0.82);
+      }
+
+      if (reloadP > 0) {
+        const reloadBell = Math.sin(Math.min(1, reloadP) * Math.PI);
+        targetPose = mixPose(targetPose, holdPose(holdClass, "reload"), Math.min(1, reloadBell * 1.45));
+      }
+
+      if (sw.lowerBlend > 0.001) {
+        targetPose = mixPose(targetPose, holdPose(holdClass, "lowered"), sw.lowerBlend);
+      }
+
+      // Layer AnimationMixer breathing & locomotion carry rhythm + aim vertical pitch + recoil kick
+      const swayScale = aiming ? 0.22 : 1;
+      const aimPitchAdjust = aiming || firing ? Math.max(-0.42, Math.min(0.42, aimPitch * 0.65)) : 0;
+      const dynamicTarget: HoldPose = {
+        grip: [
+          targetPose.grip[0] + mixerRig.weaponOffset.position.x * swayScale,
+          targetPose.grip[1] + mixerRig.weaponOffset.position.y * swayScale,
+          targetPose.grip[2] + mixerRig.weaponOffset.position.z * swayScale - recoil * 0.055,
+        ],
+        yaw: targetPose.yaw + _eulerMixWep.y * swayScale,
+        pitch: targetPose.pitch + _eulerMixWep.x * swayScale + aimPitchAdjust - recoil * 0.14,
+        roll: targetPose.roll + _eulerMixWep.z * swayScale,
+      };
+
+      const poseSmooth = 1 - Math.exp(-16 * dt);
+      const curPose = mixPose(smoothPoseRef.current, dynamicTarget, poseSmooth);
+      smoothPoseRef.current = curPose;
+
+      const targets = wristTargets(curPose, grips);
+
+      // Compute support left-hand wrist target (on foregrip normally, mag-cycle on reload, belt on switch)
+      let desiredLeftWrist: V3 = targets.left;
+      let leftOnWeaponWeight = 1;
+      if (reloadP > 0) {
+        const rel = computeReloadLeftWrist(curPose, grips, reloadP, targets.left);
+        desiredLeftWrist = rel.leftWrist;
+        leftOnWeaponWeight = rel.onWeaponWeight;
+      }
+      if (sw.supportOffWeapon > 0.001) {
+        desiredLeftWrist = lerp(desiredLeftWrist, BELT_LEFT, sw.supportOffWeapon);
+        leftOnWeaponWeight *= 1 - sw.supportOffWeapon;
+      }
+
+      const handSmooth = 1 - Math.exp(-20 * dt);
+      const rWristGoal = lerp(smoothRightWristRef.current, targets.right, handSmooth);
+      const lWristGoal = lerp(smoothLeftWristRef.current, desiredLeftWrist, handSmooth);
+      smoothRightWristRef.current = rWristGoal;
+      smoothLeftWristRef.current = lWristGoal;
+
+      // Solve 2-bone IK for BOTH arms in chest space
+      const solRight = solveArm(ARM.shoulderRight, rWristGoal, ARM.upper, ARM.fore, ARM.poleRight);
+      const solLeft = solveArm(ARM.shoulderLeft, lWristGoal, ARM.upper, ARM.fore, ARM.poleLeft);
+
+      _eulerWep.set(curPose.pitch, curPose.yaw, curPose.roll, "YXZ");
+      _qWeapon.setFromEuler(_eulerWep);
+
+      // Apply Right Arm Bone Chain: Shoulder -> Elbow -> Wrist (carrying WeaponHandSocket!)
+      setBoneQuatFromSegment(_qUpperR, ARM.shoulderRight, solRight.elbow, ARM.poleRight);
+      setBoneQuatFromSegment(_qForeR, solRight.elbow, solRight.wrist, ARM.poleRight);
+      if (rightUpper.current) rightUpper.current.quaternion.copy(_qUpperR);
+      if (rightElbow.current) {
+        _qInv.copy(_qUpperR).invert();
+        _qLocal.copy(_qInv).multiply(_qForeR);
+        rightElbow.current.quaternion.copy(_qLocal);
+      }
+      if (rightWrist.current) {
+        _qInv.copy(_qForeR).invert();
+        _qLocal.copy(_qInv).multiply(_qWeapon);
+        rightWrist.current.quaternion.copy(_qLocal);
+      }
+
+      // Apply Left Arm Bone Chain: Shoulder -> Elbow -> Support Hand
+      setBoneQuatFromSegment(_qUpperL, ARM.shoulderLeft, solLeft.elbow, ARM.poleLeft);
+      setBoneQuatFromSegment(_qForeL, solLeft.elbow, solLeft.wrist, ARM.poleLeft);
+      if (leftUpper.current) leftUpper.current.quaternion.copy(_qUpperL);
+      if (leftElbow.current) {
+        _qInv.copy(_qUpperL).invert();
+        _qLocal.copy(_qInv).multiply(_qForeL);
+        leftElbow.current.quaternion.copy(_qLocal);
+      }
+      if (leftWrist.current) {
+        _qInv.copy(_qForeL).invert();
+        _qLocal.copy(_qInv).multiply(_qWeapon);
+        // Blend cleanly between gripping weapon orientation and neutral forearm wrist when reaching belt
+        if (leftOnWeaponWeight < 0.999) {
+          leftWrist.current.quaternion.identity().slerp(_qLocal, leftOnWeaponWeight);
+        } else {
+          leftWrist.current.quaternion.copy(_qLocal);
+        }
+      }
+    } else {
+      // Unarmed locomotion swing via the same 2-bone arm IK solver
+      const swing = loco === "sprint" ? 0.34 : loco === "run" ? 0.24 : loco === "walk" ? 0.14 : 0;
+      const breath = Math.sin(t * 2.1) * 0.02;
+      const targetR: V3 = [REST_RIGHT[0], REST_RIGHT[1] + breath, REST_RIGHT[2] + sinP * swing];
+      const targetL: V3 = [REST_LEFT[0], REST_LEFT[1] + breath, REST_LEFT[2] - sinP * swing];
+      const handSmooth = 1 - Math.exp(-12 * dt);
+      const rGoal = lerp(smoothRightWristRef.current, targetR, handSmooth);
+      const lGoal = lerp(smoothLeftWristRef.current, targetL, handSmooth);
+      smoothRightWristRef.current = rGoal;
+      smoothLeftWristRef.current = lGoal;
+
+      const solR = solveArm(ARM.shoulderRight, rGoal, ARM.upper, ARM.fore, ARM.poleRight);
+      const solL = solveArm(ARM.shoulderLeft, lGoal, ARM.upper, ARM.fore, ARM.poleLeft);
+
+      setBoneQuatFromSegment(_qUpperR, ARM.shoulderRight, solR.elbow, ARM.poleRight);
+      setBoneQuatFromSegment(_qForeR, solR.elbow, solR.wrist, ARM.poleRight);
+      if (rightUpper.current) rightUpper.current.quaternion.copy(_qUpperR);
+      if (rightElbow.current) {
+        _qInv.copy(_qUpperR).invert();
+        rightElbow.current.quaternion.copy(_qInv).multiply(_qForeR);
+      }
+      if (rightWrist.current) rightWrist.current.quaternion.identity();
+
+      setBoneQuatFromSegment(_qUpperL, ARM.shoulderLeft, solL.elbow, ARM.poleLeft);
+      setBoneQuatFromSegment(_qForeL, solL.elbow, solL.wrist, ARM.poleLeft);
+      if (leftUpper.current) leftUpper.current.quaternion.copy(_qUpperL);
+      if (leftElbow.current) {
+        _qInv.copy(_qUpperL).invert();
+        leftElbow.current.quaternion.copy(_qInv).multiply(_qForeL);
+      }
+      if (leftWrist.current) leftWrist.current.quaternion.identity();
     }
 
-    if (weaponMount.current) {
-      weaponMount.current.position.z = 0.16 - recoil * 0.09;
-      weaponMount.current.rotation.x = -0.36 + (aiming ? 0.36 : 0) - recoil * 0.14;
+    // 6. Recoil kick along local weapon axis & barrel-tip muzzle flash
+    if (weaponRecoil.current) {
+      weaponRecoil.current.position.z = -recoil * 0.045;
+      weaponRecoil.current.rotation.x = -recoil * 0.08;
     }
     if (muzzleFlash.current) {
-      muzzleFlash.current.visible = firing && recoil > 0.35;
+      muzzleFlash.current.visible = firing && recoil > 0.32;
       if (muzzleFlash.current.visible) {
         muzzleFlash.current.rotation.z = t * 48;
       }
     }
 
+    // 7. Expressive head scan & brow focus
     if (head.current) {
-      const lookScan = speed > 0.5 || aiming ? 0 : Math.sin(t * 0.72) * 0.14;
+      const lookScan = speed > 0.5 || aiming ? 0 : Math.sin(t * 0.72) * 0.12;
       const targetHeadY = (lobbyPose ? -0.08 : 0) + lookScan;
       head.current.rotation.y += (targetHeadY - head.current.rotation.y) * smooth;
-      head.current.rotation.z = Math.sin(t * 0.55) * (speed > 0.5 ? 0.02 : 0.05);
-      head.current.rotation.x = 0.04 - bodyPitch * 0.55;
+      head.current.rotation.z = Math.sin(t * 0.55) * (speed > 0.5 ? 0.02 : 0.045);
+      head.current.rotation.x = 0.03 - bodyPitch * 0.55 + (aiming ? aimPitch * 0.28 : 0);
     }
 
-    const browLift = (aiming || firing ? -0.025 : Math.max(0, Math.sin(t * 0.85)) * 0.022);
+    const browLift = aiming || firing ? -0.025 : Math.max(0, Math.sin(t * 0.85)) * 0.022;
     if (rightBrow.current) {
       rightBrow.current.position.y = 0.635 + browLift;
       rightBrow.current.rotation.z = 0.06 + browLift * 1.4;
@@ -568,15 +590,25 @@ export function RobotModel({
         <group ref={head} position={[0, 0.675, 0.02]}>
           <RobotHead geos={geos} mats={mats} leftBrow={leftBrow} rightBrow={rightBrow} />
         </group>
-        <RobotArm
+
+        <ArticulatedRobotArm
           side={-1}
           mats={mats}
-          equippedWeapon={equippedWeapon}
-          armRef={rightArm}
-          weaponMountRef={weaponMount}
+          displayedWeapon={displayedWeapon}
+          upperRef={rightUpper}
+          elbowRef={rightElbow}
+          wristRef={rightWrist}
+          weaponRecoilRef={weaponRecoil}
           muzzleFlashRef={muzzleFlash}
         />
-        <RobotArm side={1} mats={mats} equippedWeapon={null} armRef={leftArm} />
+        <ArticulatedRobotArm
+          side={1}
+          mats={mats}
+          displayedWeapon={null}
+          upperRef={leftUpper}
+          elbowRef={leftElbow}
+          wristRef={leftWrist}
+        />
       </group>
     </group>
   );

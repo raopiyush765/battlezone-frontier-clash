@@ -24,6 +24,7 @@ export type RemotePlayerRuntime = {
   locomotion: LocomotionState;
   equippedWeapon: WeaponId | null;
   aiming: boolean;
+  aimPitch: number;
   reloading: boolean;
   health: number;
   armor: number;
@@ -36,6 +37,7 @@ export type RemotePlayerRuntime = {
   ry: number;
   rz: number;
   rYaw: number;
+  rAimPitch: number;
   firingTimer: number;
   reloadProgress: number;
   equipProgress: number;
@@ -92,6 +94,7 @@ export function applyWorldSnapshot(players: PlayerSnapshot[], selfId: string | n
         locomotion: snap.locomotion,
         equippedWeapon: snap.equippedWeapon,
         aiming: snap.aiming,
+        aimPitch: snap.aimPitch ?? 0,
         reloading: snap.reloading,
         health: snap.health,
         armor: snap.armor ?? 0,
@@ -103,6 +106,7 @@ export function applyWorldSnapshot(players: PlayerSnapshot[], selfId: string | n
         ry: snap.y,
         rz: snap.z,
         rYaw: snap.charYaw,
+        rAimPitch: snap.aimPitch ?? 0,
         firingTimer: 0,
         reloadProgress: 0,
         equipProgress: 1,
@@ -135,6 +139,7 @@ export function applyWorldSnapshot(players: PlayerSnapshot[], selfId: string | n
       existing.locomotion = snap.locomotion;
       existing.equippedWeapon = snap.equippedWeapon;
       existing.aiming = snap.aiming;
+      existing.aimPitch = snap.aimPitch ?? 0;
       existing.reloading = snap.reloading;
       existing.health = snap.health;
       existing.armor = snap.armor ?? 0;
@@ -166,7 +171,7 @@ export function triggerRemoteWeaponEvent(
 ) {
   const rp = remotePlayersMap.get(playerId);
   if (!rp) return;
-  if (weaponId !== null) {
+  if (type === "equip" || weaponId !== null) {
     rp.equippedWeapon = weaponId;
   }
   if (type === "fire") {

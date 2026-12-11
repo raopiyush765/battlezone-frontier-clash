@@ -1,7 +1,14 @@
 import { describe, expect, it } from "vitest";
 
 import { distance, rotateYXZ, solveArm, type V3 } from "@/game/scene/armIk";
-import { ARM, HOLD_STATES, holdPose, wristTargets } from "@/game/scene/holdPose";
+import {
+  ARM,
+  computeReloadLeftWrist,
+  HOLD_STATES,
+  holdPose,
+  wristTargets,
+} from "@/game/scene/holdPose";
+import { createWeaponSwitchState, stepWeaponSwitch } from "@/game/scene/weaponSwitch";
 import { WEAPON_CATALOG, type WeaponId } from "@/game/weapons/weaponData";
 import { WEAPON_GRIPS } from "@/game/weapons/weaponGrips";
 
@@ -66,5 +73,62 @@ describe("holding every weapon with both hands", () => {
       if (grips.hold !== "rifle") continue;
       expect(grips.support[2] - grips.grip[2]).toBeGreaterThan(0.2);
     }
+  });
+
+  it("animates the left support hand cleanly through the reload cycle", () => {
+    const grips = WEAPON_GRIPS["vanguard-ar"];
+    const pose = holdPose("rifle", "reload");
+    const baseTargets = wristTargets(pose, grips);
+
+    const start = computeReloadLeftWrist(pose, grips, 0.0, baseTargets.left);
+    const pouch = computeReloadLeftWrist(pose, grips, 0.25, baseTargets.left);
+    const mag = computeReloadLeftWrist(pose, grips, 0.6, baseTargets.left);
+    const end = computeReloadLeftWrist(pose, grips, 1.0, baseTargets.left);
+
+    expect(start.onWeaponWeight).toBeCloseTo(1, 3);
+    expect(pouch.onWeaponWeight).toBeCloseTo(0, 3);
+    expect(end.onWeaponWeight).toBeCloseTo(1, 3);
+    expect(distance(end.leftWrist, baseTargets.left)).toBeLessThan(1e-4);
+
+    // Every reload waypoint remains reachable without hyper-extending the left arm
+    for (const w of [start.leftWrist, pouch.leftWrist, mag.leftWrist, end.leftWrist]) {
+      const sol = solveArm(ARM.shoulderLeft, w, ARM.upper, ARM.fore, ARM.poleLeft);
+      expect(sol.clamped).toBe(false);
+    }
+  });
+});
+
+describe("two-phase weapon switching", () => {
+  it("holsters the old weapon before swapping the mesh at the lowered midpoint, then draws the new weapon", () => {
+    const sw = createWeaponSwitchState("vanguard-ar");
+
+    // Request switch to pistol -> begins holster while keeping old weapon mounted
+    const t1 = stepWeaponSwitch(sw, "pulse-pistol", 0.08);
+    expect(sw.phase).toBe("holster");
+    expect(sw.displayedWeapon).toBe("vanguard-ar");
+    expect(t1.displayedChanged).toBe(false);
+    expect(t1.lowerBlend).toBeGreaterThan(0.2);
+
+    // Finish holster -> swaps mesh cleanly at hip and begins draw
+    const t2 = stepWeaponSwitch(sw, "pulse-pistol", 0.12);
+    expect(t2.displayedChanged).toBe(true);
+    expect(sw.displayedWeapon).toBe("pulse-pistol");
+    expect(sw.phase).toBe("draw");
+
+    // Finish draw -> settles cleanly into idle stance
+    const t3 = stepWeaponSwitch(sw, "pulse-pistol", 0.25);
+    expect(sw.phase).toBe("idle");
+    expect(t3.lowerBlend).toBe(0);
+    expect(t3.supportOffWeapon).toBe(0);
+  });
+
+  it("holsters cleanly to unarmed when dropping the last weapon", () => {
+    const sw = createWeaponSwitchState("longshot-sr");
+    stepWeaponSwitch(sw, null, 0.08);
+    expect(sw.displayedWeapon).toBe("longshot-sr");
+    const done = stepWeaponSwitch(sw, null, 0.12);
+    expect(done.displayedChanged).toBe(true);
+    expect(sw.displayedWeapon).toBeNull();
+    expect(sw.phase).toBe("idle");
   });
 });

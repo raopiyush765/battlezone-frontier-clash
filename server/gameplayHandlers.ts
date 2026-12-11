@@ -82,6 +82,11 @@ export function registerGameplayEvents(ctx: EngineContext, socket: GameSocket, s
     if (!res.ok) return;
     socket.emit("inventory:sync", res.inventory);
     ctx.io.to(match.room.code).emit("loot:update", res.delta);
+    ctx.io.to(match.room.code).emit("weapon:event", {
+      playerId: match.rp.id,
+      type: "equip",
+      weaponId: match.rp.state.equippedWeapon,
+    });
   });
 
   socket.on("inventory:use", (payload, ack) => {

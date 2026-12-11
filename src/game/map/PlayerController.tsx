@@ -76,6 +76,7 @@ export function PlayerController() {
     smoothVz: 0,
   });
   const locTimerRef = useRef(0);
+  const camSmoothRef = useRef({ shoulder: 0.86, dist: 5.8 });
 
   const quality = useGame((s) => s.quality);
   const skinIndex = useGame((s) => s.skinIndex);
@@ -487,6 +488,7 @@ export function PlayerController() {
     anim.reloadProgress = invState.reloading ? invState.reloadProgress : 0;
     anim.equipProgress = invState.equipProgress;
     anim.aiming = aiming;
+    anim.aimPitch = playerRuntime.pitch;
 
     if (avatarRef.current) {
       avatarRef.current.position.set(playerRuntime.x, playerRuntime.y, playerRuntime.z);
@@ -524,16 +526,22 @@ export function PlayerController() {
       camera.position.lerp(_camGoal, 1 - Math.exp(-22 * dt));
       camera.lookAt(_lookGoal);
     } else {
-      // Camera right vector on XZ: (cos(yaw), 0, -sin(yaw))
-      const shoulderOffset = aiming ? 0.62 : 0.84;
-      const boomDist = aiming ? Math.min(3.4, gState.cameraDistance * 0.56) : gState.cameraDistance;
+      // Smoothly damped over-the-right-shoulder tactical camera keeping character & two-handed weapon clearly framed
+      const targetShoulder = aiming ? 0.64 : 0.86;
+      const targetDist = aiming ? Math.min(3.35, gState.cameraDistance * 0.56) : gState.cameraDistance;
+      const camEase = 1 - Math.exp(-11 * dt);
+      camSmoothRef.current.shoulder += (targetShoulder - camSmoothRef.current.shoulder) * camEase;
+      camSmoothRef.current.dist += (targetDist - camSmoothRef.current.dist) * camEase;
+
+      const shoulderOffset = camSmoothRef.current.shoulder;
+      const boomDist = camSmoothRef.current.dist;
 
       const pivotX = playerRuntime.x + cosY * shoulderOffset;
-      const pivotY = playerRuntime.y + 1.78;
+      const pivotY = playerRuntime.y + (aiming ? 1.54 : 1.58);
       const pivotZ = playerRuntime.z - sinY * shoulderOffset;
 
       const desiredX = pivotX + sinY * cosP * boomDist;
-      const desiredY = pivotY + 0.35 + sinP * boomDist;
+      const desiredY = pivotY + 0.3 + sinP * boomDist;
       const desiredZ = pivotZ + cosY * cosP * boomDist;
 
       // Prevent camera from clipping inside buildings or under terrain
@@ -554,7 +562,7 @@ export function PlayerController() {
         pivotZ - cosY * cosP * 16,
       );
 
-      camera.position.lerp(_camGoal, 1 - Math.exp(-14 * dt));
+      camera.position.lerp(_camGoal, 1 - Math.exp(-15 * dt));
       camera.lookAt(_lookGoal);
     }
 

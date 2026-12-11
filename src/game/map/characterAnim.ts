@@ -26,6 +26,7 @@ export type CharacterAnimRuntime = {
   reloadProgress: number; // 0 = not reloading, 0..1 = active reload
   equipProgress: number; // 0..1 raise transition
   aiming: boolean;
+  aimPitch: number; // subtle vertical weapon tilt matching camera look when aiming/firing
 };
 
 export function createDefaultAnimRuntime(): CharacterAnimRuntime {
@@ -40,6 +41,7 @@ export function createDefaultAnimRuntime(): CharacterAnimRuntime {
     reloadProgress: 0,
     equipProgress: 1,
     aiming: false,
+    aimPitch: 0,
   };
 }
 

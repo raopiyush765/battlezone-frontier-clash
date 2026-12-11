@@ -69,6 +69,7 @@ export type PlayerSnapshot = {
   locomotion: LocomotionState;
   equippedWeapon: WeaponId | null;
   aiming: boolean;
+  aimPitch?: number;
   reloading: boolean;
   health: number;
   armor: number;
@@ -92,6 +93,7 @@ export type PlayerStateInput = {
   grounded: boolean;
   locomotion?: LocomotionState;
   aiming?: boolean;
+  aimPitch?: number;
 };
 
 export type VehicleDriveInput = {

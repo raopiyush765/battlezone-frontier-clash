@@ -510,7 +510,8 @@ export function emitPlayerStateIfDue(nowMs: number) {
   if (!useMultiplayer.getState().inMultiplayerMatch) return;
 
   const aiming = useInventory.getState().aiming || playerRuntime.touchAim;
-  const key = `${Math.round(playerRuntime.x * 20)}:${Math.round(playerRuntime.y * 20)}:${Math.round(playerRuntime.z * 20)}:${Math.round(playerRuntime.charYaw * 20)}:${playerRuntime.locomotion}:${aiming ? 1 : 0}`;
+  const aimPitchKey = aiming ? Math.round(playerRuntime.pitch * 15) : 0;
+  const key = `${Math.round(playerRuntime.x * 20)}:${Math.round(playerRuntime.y * 20)}:${Math.round(playerRuntime.z * 20)}:${Math.round(playerRuntime.charYaw * 20)}:${playerRuntime.locomotion}:${aiming ? 1 : 0}:${aimPitchKey}`;
   const changed = key !== lastSentKey;
   const interval = changed ? ACTIVE_EMIT_MS : IDLE_HEARTBEAT_MS;
   if (nowMs - lastStateEmitMs < interval) return;
@@ -533,5 +534,6 @@ export function emitPlayerStateIfDue(nowMs: number) {
     grounded: playerRuntime.grounded,
     locomotion: playerRuntime.locomotion,
     aiming,
+    aimPitch: playerRuntime.pitch,
   });
 }
