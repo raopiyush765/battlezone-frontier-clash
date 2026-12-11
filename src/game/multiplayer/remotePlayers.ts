@@ -26,6 +26,9 @@ export type RemotePlayerRuntime = {
   aiming: boolean;
   reloading: boolean;
   health: number;
+  armor: number;
+  alive: boolean;
+  vehicleId: string | null;
   lastServerTs: number;
   lastReceivedMs: number;
   // Smoothly interpolated render & weapon animation state (updated in useFrame)
@@ -91,6 +94,9 @@ export function applyWorldSnapshot(players: PlayerSnapshot[], selfId: string | n
         aiming: snap.aiming,
         reloading: snap.reloading,
         health: snap.health,
+        armor: snap.armor ?? 0,
+        alive: snap.alive !== false,
+        vehicleId: snap.vehicleId ?? null,
         lastServerTs: snap.ts,
         lastReceivedMs: now,
         rx: snap.x,
@@ -131,6 +137,9 @@ export function applyWorldSnapshot(players: PlayerSnapshot[], selfId: string | n
       existing.aiming = snap.aiming;
       existing.reloading = snap.reloading;
       existing.health = snap.health;
+      existing.armor = snap.armor ?? 0;
+      existing.alive = snap.alive !== false;
+      existing.vehicleId = snap.vehicleId ?? null;
       existing.lastServerTs = snap.ts;
       existing.lastReceivedMs = now;
     }

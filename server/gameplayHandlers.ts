@@ -1,4 +1,5 @@
 import { cloneInventory } from "../src/game/weapons/inventoryLogic";
+import { serverHandleCombatHit } from "./battleTick";
 import type { EngineContext, GameSocket, PlayerSession } from "./engineTypes";
 import {
   serverHandleDrop,
@@ -130,5 +131,19 @@ export function registerGameplayEvents(ctx: EngineContext, socket: GameSocket, s
       type: "reload",
       weaponId: res.weaponId,
     });
+  });
+
+  socket.on("combat:hit", (payload) => {
+    if (!ctx.limiter.allow(socket.id, "hit", 25, 1_000)) return;
+    const match = ctx.getMatchContext(session);
+    if (!match || typeof payload?.targetId !== "string") return;
+    serverHandleCombatHit(
+      ctx,
+      match.room,
+      match.rp,
+      payload.targetId,
+      payload.headshot === true,
+      Date.now(),
+    );
   });
 }

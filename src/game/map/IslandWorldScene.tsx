@@ -1,8 +1,11 @@
 import { Environment, Lightformer } from "@react-three/drei";
 import { Canvas } from "@react-three/fiber";
 
+import { AiOpponentsLayer } from "../battle/AiOpponentsLayer";
+import { SafeZoneDome } from "../battle/SafeZoneDome";
 import { RemotePlayersLayer } from "../multiplayer/RemotePlayersLayer";
 import { useGame } from "../store";
+import { VehiclesLayer } from "../vehicles/VehiclesLayer";
 import { WorldLootLayer } from "../weapons/WorldLootLayer";
 import { PlayerController } from "./PlayerController";
 import {
@@ -39,6 +42,9 @@ function IslandWorld() {
       <WorldLocations />
       <WorldVegetation />
       <WorldLootLayer />
+      <VehiclesLayer />
+      <SafeZoneDome />
+      <AiOpponentsLayer />
       <DynamicClouds />
       <SkyBirds />
       <PlayerController />

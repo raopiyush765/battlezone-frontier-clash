@@ -1,4 +1,7 @@
+import type { SafeZoneState } from "../battle/safeZone";
+import type { GameMode } from "../data";
 import type { LocomotionState } from "../map/characterAnim";
+import type { VehicleSnapshot } from "../vehicles/vehicleData";
 import type {
   AmmoType,
   HealingId,
@@ -27,6 +30,7 @@ export type RoomPlayer = {
 export type RoomSummary = {
   code: string;
   name: string;
+  mode: GameMode;
   isPrivate: boolean;
   playerCount: number;
   maxPlayers: number;
@@ -37,6 +41,7 @@ export type RoomSummary = {
 export type RoomState = {
   code: string;
   name: string;
+  mode: GameMode;
   isPrivate: boolean;
   hostId: string;
   maxPlayers: number;
@@ -66,6 +71,9 @@ export type PlayerSnapshot = {
   aiming: boolean;
   reloading: boolean;
   health: number;
+  armor: number;
+  alive: boolean;
+  vehicleId: string | null;
   ts: number;
 };
 
@@ -84,6 +92,19 @@ export type PlayerStateInput = {
   grounded: boolean;
   locomotion?: LocomotionState;
   aiming?: boolean;
+};
+
+export type VehicleDriveInput = {
+  vehicleId: string;
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  speed: number;
+  steer: number;
+  fuel: number;
+  braking: boolean;
+  headlights: boolean;
 };
 
 export type DropItemPayload =
@@ -123,12 +144,49 @@ export type ServerToClientEvents = {
   "room:update": (room: RoomState | null) => void;
   "match:started": (payload: {
     roomCode: string;
+    mode: GameMode;
     spawn: { x: number; y: number; z: number; yaw: number };
     players: PlayerSnapshot[];
     inventory: PlayerInventory;
     loot: WorldLootItem[];
+    safeZone: SafeZoneState;
+    vehicles: VehicleSnapshot[];
   }) => void;
   "world:snapshot": (payload: { serverTime: number; players: PlayerSnapshot[] }) => void;
+  "vehicles:snapshot": (payload: { vehicles: VehicleSnapshot[] }) => void;
+  "zone:update": (payload: {
+    safeZone: SafeZoneState;
+    aliveCount: number;
+    matchDurationSec: number;
+  }) => void;
+  "combat:damage": (payload: {
+    targetId: string;
+    attackerId: string | null;
+    attackerName: string;
+    weapon: string;
+    hpDamage: number;
+    armorDamage: number;
+    remainingHealth: number;
+    remainingArmor: number;
+    attackerX?: number;
+    attackerZ?: number;
+    eliminated: boolean;
+  }) => void;
+  "combat:eliminated": (payload: {
+    victimId: string;
+    victimName: string;
+    killerId: string | null;
+    killerName: string;
+    weapon: string;
+    isZone: boolean;
+    placement: number;
+    aliveCount: number;
+  }) => void;
+  "match:ended": (payload: {
+    winnerId: string | null;
+    winnerName: string;
+    totalPlayers: number;
+  }) => void;
   "player:correction": (payload: { x: number; y: number; z: number; reason: string }) => void;
   "player:left": (payload: { playerId: string; username: string }) => void;
   "inventory:sync": (inventory: PlayerInventory) => void;
@@ -147,13 +205,13 @@ export type ServerToClientEvents = {
 
 export type ClientToServerEvents = {
   "player:identify": (
-    payload: { username: string; skinIndex: number; savedFriends?: string[] },
+    payload: { username: string; skinIndex: number; savedFriends?: string[]; idToken?: string },
     ack?: (res: ActionAck<{ playerId: string; username: string }>) => void,
   ) => void;
   "player:skin": (payload: { skinIndex: number }) => void;
   "rooms:refresh": () => void;
   "room:create": (
-    payload: { name: string; isPrivate: boolean; skinIndex: number },
+    payload: { name: string; isPrivate: boolean; skinIndex: number; mode?: GameMode },
     ack?: (res: ActionAck<RoomState>) => void,
   ) => void;
   "room:join": (
@@ -161,7 +219,7 @@ export type ClientToServerEvents = {
     ack?: (res: ActionAck<RoomState>) => void,
   ) => void;
   "room:quickplay": (
-    payload: { skinIndex: number },
+    payload: { skinIndex: number; mode?: GameMode },
     ack?: (res: ActionAck<RoomState>) => void,
   ) => void;
   "room:ready": (payload: { ready: boolean }, ack?: (res: ActionAck<RoomState>) => void) => void;
@@ -181,6 +239,16 @@ export type ClientToServerEvents = {
   ) => void;
   "weapon:fire": (payload: { slot: WeaponSlotKey }) => void;
   "weapon:reload": (payload: { slot: WeaponSlotKey }) => void;
+  "combat:hit": (payload: { targetId: string; headshot?: boolean }) => void;
+  "vehicle:enter": (
+    payload: { vehicleId: string },
+    ack?: (res: ActionAck<{ vehicleId: string; seat: "driver" | "passenger" }>) => void,
+  ) => void;
+  "vehicle:exit": (
+    payload: { vehicleId: string },
+    ack?: (res: ActionAck<null>) => void,
+  ) => void;
+  "vehicle:state": (payload: VehicleDriveInput) => void;
   "friend:add": (
     payload: { username: string },
     ack?: (res: ActionAck<FriendEntry[]>) => void,
@@ -240,4 +308,9 @@ export function isValidLocomotion(value: unknown): value is LocomotionState {
 
 export function isWeaponSlotKey(value: unknown): value is WeaponSlotKey {
   return value === "primary1" || value === "primary2" || value === "pistol";
+}
+
+export function normalizeGameMode(value: unknown): GameMode {
+  if (value === "duo" || value === "squad") return value;
+  return "solo";
 }

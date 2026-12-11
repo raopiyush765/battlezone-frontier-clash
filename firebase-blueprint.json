@@ -1,0 +1,116 @@
+{
+  "entities": {
+    "PlayerProfile": {
+      "title": "PlayerProfile",
+      "description": "Publicly-safe BATTLEZONE survivor game profile and career stats (no email/PII stored here).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "username": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 16,
+          "pattern": "^[A-Za-z0-9_-]{3,16}$"
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "level": {
+          "type": "integer",
+          "description": "Survivor rank level (1-999)."
+        },
+        "xp": {
+          "type": "integer",
+          "description": "Accumulated experience points."
+        },
+        "totalMatches": {
+          "type": "integer",
+          "description": "Total completed matches."
+        },
+        "wins": {
+          "type": "integer",
+          "description": "Total Victory Royale wins."
+        },
+        "eliminations": {
+          "type": "integer",
+          "description": "Total opponent eliminations."
+        },
+        "isGuest": {
+          "type": "boolean",
+          "description": "Whether the player is currently on a guest session."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "username",
+        "photoURL",
+        "level",
+        "xp",
+        "totalMatches",
+        "wins",
+        "eliminations",
+        "isGuest",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PlayerPrivateAccount": {
+      "title": "PlayerPrivateAccount",
+      "description": "Strictly owner-isolated account PII record (email and auth provider).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 254
+        },
+        "provider": {
+          "type": "string",
+          "enum": ["google", "password", "guest"],
+          "maxLength": 20
+        },
+        "emailVerified": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "provider", "emailVerified", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/players/{userId}": {
+      "schema": { "$ref": "#/entities/PlayerProfile" },
+      "description": "Game profile and career stats keyed by Firebase Auth UID."
+    },
+    "/players/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/PlayerPrivateAccount" },
+      "description": "Owner-isolated private account metadata (docId = 'account') storing verified email and provider."
+    }
+  }
+}

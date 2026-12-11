@@ -5,7 +5,7 @@ import { MAPS, SKINS, type GameMode, type Quality } from "./data";
 import type { Language } from "./i18n";
 import type { LocationId } from "./map/mapData";
 
-export type Screen = "title" | "lobby" | "loading" | "playing";
+export type Screen = "title" | "login" | "lobby" | "loading" | "playing";
 export type CameraMode = "third-person" | "first-person";
 export type Panel =
   | "store"

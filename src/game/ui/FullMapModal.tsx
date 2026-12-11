@@ -1,13 +1,15 @@
 import { Compass, MapPin, Minus, Navigation, Plus, RotateCcw, X } from "lucide-react";
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 
+import { useMatch } from "../battle/matchStore";
 import { useT } from "../i18n";
 import { getBakedIslandMap, mapNormToWorld, worldToMapNorm } from "../map/mapCanvas";
-import { MAP_LOCATIONS, type MapLocation } from "../map/mapData";
+import { MAP_LOCATIONS, WORLD_SIZE, type MapLocation } from "../map/mapData";
 import { playerRuntime, teleportPlayerTo } from "../map/playerState";
 import { useMultiplayer } from "../multiplayer/multiplayerStore";
 import { getRemotePlayersIterable } from "../multiplayer/remotePlayers";
 import { useGame } from "../store";
+import { getVehiclesIterable } from "../vehicles/vehicleStore";
 
 const CANVAS_SIZE = 720;
 
@@ -112,8 +114,44 @@ export function FullMapModal() {
           ctx.stroke();
         }
 
+        // Safe Zone & Next Zone rings on Full Map
+        const zone = useMatch.getState().safeZone;
+        const pxPerWorld = w / WORLD_SIZE;
+        if (zone.currentRadius > 0.5) {
+          const zNorm = worldToMapNorm(zone.currentX, zone.currentZ);
+          ctx.beginPath();
+          ctx.arc(zNorm.u * w, zNorm.v * h, zone.currentRadius * pxPerWorld, 0, Math.PI * 2);
+          ctx.strokeStyle = "#38bdf8";
+          ctx.lineWidth = 3 / zoom;
+          ctx.stroke();
+        }
+        if (zone.nextRadius > 0.5) {
+          const nNorm = worldToMapNorm(zone.nextX, zone.nextZ);
+          ctx.beginPath();
+          ctx.setLineDash([8 / zoom, 6 / zoom]);
+          ctx.arc(nNorm.u * w, nNorm.v * h, zone.nextRadius * pxPerWorld, 0, Math.PI * 2);
+          ctx.strokeStyle = "rgba(255, 255, 255, 0.85)";
+          ctx.lineWidth = 2.2 / zoom;
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
+
+        // Island vehicles on Full Map
+        for (const veh of getVehiclesIterable()) {
+          const vNorm = worldToMapNorm(veh.x, veh.z);
+          const vx = vNorm.u * w;
+          const vy = vNorm.v * h;
+          const s = 4.5 / Math.sqrt(zoom);
+          ctx.fillStyle = "#facc15";
+          ctx.fillRect(vx - s, vy - s, s * 2, s * 2);
+          ctx.strokeStyle = "#0f172a";
+          ctx.lineWidth = 1.2 / zoom;
+          ctx.strokeRect(vx - s, vy - s, s * 2, s * 2);
+        }
+
         // Connected remote multiplayer players
         for (const rp of getRemotePlayersIterable()) {
+          if (!rp.alive) continue;
           const rNorm = worldToMapNorm(rp.rx, rp.rz);
           const rx = rNorm.u * w;
           const ry = rNorm.v * h;

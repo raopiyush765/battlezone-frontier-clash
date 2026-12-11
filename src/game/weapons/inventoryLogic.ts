@@ -316,6 +316,60 @@ export function applyDropHealing(
   };
 }
 
+export function getArmorLevel(inv: PlayerInventory): 0 | 1 | 2 | 3 {
+  if (inv.armor <= 0) return 0;
+  const vestTier = inv.equipment.vest ? EQUIPMENT_CATALOG[inv.equipment.vest].tier : 0;
+  const helmTier = inv.equipment.helmet ? EQUIPMENT_CATALOG[inv.equipment.helmet].tier : 0;
+  const top = Math.max(vestTier, helmTier);
+  if (top >= 3) return 3;
+  if (top === 2) return 2;
+  if (top === 1) return 1;
+  return inv.armor > 0 ? 1 : 0;
+}
+
+export function getArmorProtectionRatio(inv: PlayerInventory): number {
+  const tier = getArmorLevel(inv);
+  if (tier === 3) return 0.6;
+  if (tier === 2) return 0.45;
+  if (tier === 1) return 0.3;
+  return 0;
+}
+
+/** Calculates authoritative armor absorption, armor durability depletion, and health damage. */
+export function applyIncomingDamage(
+  current: PlayerInventory,
+  rawDamage: number,
+  ignoreArmor = false,
+): {
+  inventory: PlayerInventory;
+  hpDamage: number;
+  armorDamage: number;
+  eliminated: boolean;
+} {
+  const next = cloneInventory(current);
+  const clampedRaw = Math.max(0, Math.min(200, rawDamage));
+  let armorDamage = 0;
+  let hpDamage = clampedRaw;
+
+  if (!ignoreArmor && next.armor > 0) {
+    const protection = getArmorProtectionRatio(next);
+    const absorbed = Math.min(next.armor, Math.round(clampedRaw * protection));
+    armorDamage = absorbed;
+    next.armor = Math.max(0, Math.round(next.armor - absorbed));
+    hpDamage = Math.max(1, Math.round(clampedRaw - absorbed));
+  } else {
+    hpDamage = Math.round(clampedRaw);
+  }
+
+  next.health = Math.max(0, Math.round(next.health - hpDamage));
+  return {
+    inventory: next,
+    hpDamage,
+    armorDamage,
+    eliminated: next.health <= 0,
+  };
+}
+
 export function applyUseHealing(current: PlayerInventory, healingId: HealingId): {
   ok: boolean;
   message: string;
@@ -326,11 +380,10 @@ export function applyUseHealing(current: PlayerInventory, healingId: HealingId):
     return { ok: false, message: "No supply remaining.", inventory: current };
   }
   const spec = HEALING_CATALOG[healingId];
-  if (spec.healthGain > 0 && next.health >= 100 && spec.armorGain === 0) {
-    return { ok: false, message: "Health is already full.", inventory: current };
-  }
-  if (spec.armorGain > 0 && next.armor >= 100 && spec.healthGain === 0) {
-    return { ok: false, message: "Armor is already full.", inventory: current };
+  const needsHealth = spec.healthGain > 0 && next.health < 100;
+  const needsArmor = spec.armorGain > 0 && next.armor < 100;
+  if (!needsHealth && !needsArmor) {
+    return { ok: false, message: "Health and armor are already full.", inventory: current };
   }
   next.healing[healingId] -= 1;
   next.health = Math.min(100, next.health + spec.healthGain);

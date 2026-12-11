@@ -1,5 +1,6 @@
 import { ChevronsRight } from "lucide-react";
 
+import { useAuth } from "../auth/authStore";
 import { GAME_VERSION } from "../data";
 import { useT } from "../i18n";
 import { useGame } from "../store";
@@ -32,7 +33,7 @@ export function TitleScreen() {
       <div className="mt-auto flex flex-col items-center gap-6 pb-8 sm:pb-10">
         <button
           type="button"
-          onClick={() => setScreen("lobby")}
+          onClick={() => setScreen(useAuth.getState().profile ? "lobby" : "login")}
           className="play-button hud-cut pointer-events-auto flex items-center gap-3 px-10 py-3 font-display text-4xl font-bold leading-none tracking-widest sm:px-16 sm:py-4 sm:text-5xl"
         >
           <span className="pt-1">{t("startGame")}</span>

@@ -2,10 +2,13 @@ import { Backpack, Crosshair, Hand, RotateCw, Shield, Heart } from "lucide-react
 
 import { cn } from "@/lib/utils";
 
+import { useMatch } from "../battle/matchStore";
 import { useT } from "../i18n";
 import { playerRuntime } from "../map/playerState";
 import { useMultiplayer } from "../multiplayer/multiplayerStore";
 import { useGame } from "../store";
+import { useVehicles } from "../vehicles/vehicleStore";
+import { getArmorLevel } from "../weapons/inventoryLogic";
 import { useInventory } from "../weapons/inventoryStore";
 import {
   WEAPON_CATALOG,
@@ -78,11 +81,16 @@ export function WeaponHud() {
   const pickupLoot = useInventory((s) => s.pickupLoot);
   const setAiming = useInventory((s) => s.setAiming);
 
+  const activeVehicleId = useVehicles((s) => s.activeVehicleId);
+  const matchPhase = useMatch((s) => s.matchPhase);
+  if (activeVehicleId !== null || matchPhase !== "active") return null;
+
   const modalBlocking = fullMapOpen || paused || inventoryOpen || multiplayerOpen;
   const activeWeapon = getActiveWeapon(inventory);
   const activeSpec = activeWeapon ? WEAPON_CATALOG[activeWeapon.weaponId] : null;
   const reserveAmmo = activeSpec ? inventory.ammo[activeSpec.ammoType] : 0;
   const nearbyLoot = nearbyLootId ? lootItems.find((i) => i.id === nearbyLootId) ?? null : null;
+  const armorLevel = getArmorLevel(inventory);
 
   const gap = aiming ? 4 : firingTimer > 0 ? 14 : 8;
 
@@ -228,6 +236,7 @@ export function WeaponHud() {
               <div className="flex items-center justify-between text-[10px] font-bold tracking-wider uppercase">
                 <span className="flex items-center gap-1 text-sky-300">
                   <Shield className="size-3" /> {t("armor")}
+                  {armorLevel > 0 ? <span className="text-[9px] text-amber-300">LV.{armorLevel}</span> : null}
                 </span>
                 <span className="font-mono text-foreground">{inventory.armor}</span>
               </div>

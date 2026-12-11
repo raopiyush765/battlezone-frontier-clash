@@ -1,5 +1,7 @@
 import type { Server, Socket } from "socket.io";
 
+import type { SafeZoneState } from "../src/game/battle/safeZone";
+import type { GameMode } from "../src/game/data";
 import type {
   ClientToServerEvents,
   RoomInvite,
@@ -7,6 +9,7 @@ import type {
   RoomStatus,
   ServerToClientEvents,
 } from "../src/game/multiplayer/protocol";
+import type { VehicleSnapshot } from "../src/game/vehicles/vehicleData";
 import type { WorldLootItem } from "../src/game/weapons/weaponData";
 import type { ServerRoomPlayer } from "./matchState";
 import type { SocketRateLimiter } from "./rateLimiter";
@@ -18,6 +21,7 @@ export type PlayerSession = {
   id: string;
   socketId: string;
   username: string;
+  verifiedUid: string | null;
   skinIndex: number;
   roomCode: string | null;
   friends: Set<string>;
@@ -26,6 +30,7 @@ export type PlayerSession = {
 export type ServerRoom = {
   code: string;
   name: string;
+  mode: GameMode;
   isPrivate: boolean;
   hostId: string;
   maxPlayers: number;
@@ -34,6 +39,11 @@ export type ServerRoom = {
   countdownTimer: ReturnType<typeof setInterval> | null;
   players: Map<string, ServerRoomPlayer>;
   loot: Map<string, WorldLootItem>;
+  vehicles: Map<string, VehicleSnapshot>;
+  safeZone: SafeZoneState;
+  matchStartedAt: number;
+  matchEnded: boolean;
+  zoneTickAccum: number;
   nextSpawnSlot: number;
 };
 

@@ -17,6 +17,9 @@ import {
 
 import { cn } from "@/lib/utils";
 
+import { useState } from "react";
+
+import { useAuth } from "../auth/authStore";
 import { MAPS, MODES, PLAYER, SKINS } from "../data";
 import { useT } from "../i18n";
 import { useMultiplayer } from "../multiplayer/multiplayerStore";
@@ -51,6 +54,15 @@ function TopBar() {
   const t = useT();
   const setPanel = useGame((s) => s.setPanel);
   const setScreen = useGame((s) => s.setScreen);
+  const profile = useAuth((s) => s.profile);
+  const setAccountSettingsOpen = useAuth((s) => s.setAccountSettingsOpen);
+  const [avatarBroken, setAvatarBroken] = useState(false);
+
+  const displayName = profile?.username ?? PLAYER.name;
+  const displayLevel = profile?.level ?? PLAYER.level;
+  const xpPct = profile ? Math.min(100, Math.round(((profile.xp % 1000) / 1000) * 100)) : 20;
+  const photoUrl = !avatarBroken && profile?.photoURL ? profile.photoURL : "";
+
   return (
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div className="pointer-events-auto grid gap-2">
@@ -64,20 +76,42 @@ function TopBar() {
           <LogoMark className="size-9 sm:size-10" />
           <Wordmark className="pt-1 text-3xl sm:text-4xl" />
         </button>
-        <div className="hud-panel hud-cut flex items-center gap-3 py-1.5 pr-4 pl-1.5">
-          <span className="grid size-11 shrink-0 place-items-center bg-secondary text-primary-glow">
-            <UserRound className="size-7" />
+        <button
+          type="button"
+          onClick={() => (profile ? setAccountSettingsOpen(true) : setScreen("login"))}
+          aria-label={t("account")}
+          className="hud-panel hud-cut flex items-center gap-3 py-1.5 pr-4 pl-1.5 text-left transition hover:border-primary"
+        >
+          <span className="grid size-11 shrink-0 place-items-center overflow-hidden bg-secondary text-primary-glow">
+            {photoUrl ? (
+              <img
+                src={photoUrl}
+                alt={displayName}
+                referrerPolicy="no-referrer"
+                onError={() => setAvatarBroken(true)}
+                className="size-full object-cover"
+              />
+            ) : (
+              <UserRound className="size-7" />
+            )}
           </span>
           <span className="min-w-0">
-            <span className="block truncate text-base leading-tight font-bold">{PLAYER.name}</span>
+            <span className="flex items-center gap-1.5 truncate text-base leading-tight font-bold">
+              {displayName}
+              {profile?.isGuest ? (
+                <span className="bg-amber-500/20 px-1 py-0.5 text-[9px] font-bold text-amber-300 uppercase">
+                  GUEST
+                </span>
+              ) : null}
+            </span>
             <span className="flex items-center gap-2 text-xs font-bold tracking-wider text-primary-glow">
-              {t("level")} {PLAYER.level}
+              {t("level")} {displayLevel}
               <span className="h-1 w-16 bg-muted">
-                <span className="block h-full w-1/5 bg-primary" />
+                <span className="block h-full bg-primary" style={{ width: `${Math.max(8, xpPct)}%` }} />
               </span>
             </span>
           </span>
-        </div>
+        </button>
       </div>
 
       <div className="pointer-events-auto flex flex-wrap justify-end gap-2">

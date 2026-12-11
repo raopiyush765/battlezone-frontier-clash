@@ -218,4 +218,75 @@ describe("Authoritative Socket.IO multiplayer engine", () => {
       c2.disconnect();
     }
   });
+
+  it("broadcasts safe zone, vehicles, and server-authoritative combat damage in squad matches", async () => {
+    const c1 = await connectTestClient(port);
+    const c2 = await connectTestClient(port);
+
+    try {
+      const id1 = await new Promise<ActionAck<{ playerId: string; username: string }>>((resolve) => {
+        c1.emit("player:identify", { username: "SQUAD_A", skinIndex: 0 }, resolve);
+      });
+      const id2 = await new Promise<ActionAck<{ playerId: string; username: string }>>((resolve) => {
+        c2.emit("player:identify", { username: "SQUAD_B", skinIndex: 1 }, resolve);
+      });
+      expect(id1.ok).toBe(true);
+      expect(id2.ok).toBe(true);
+      if (!id1.ok || !id2.ok) return;
+
+      const created = await new Promise<ActionAck<RoomState>>((resolve) => {
+        c1.emit("room:create", { name: "Zone Squad", isPrivate: false, skinIndex: 0, mode: "squad" }, resolve);
+      });
+      expect(created.ok).toBe(true);
+      if (!created.ok) return;
+      expect(created.data.mode).toBe("squad");
+
+      const joined = await new Promise<ActionAck<RoomState>>((resolve) => {
+        c2.emit("room:join", { code: created.data.code, skinIndex: 1 }, resolve);
+      });
+      expect(joined.ok).toBe(true);
+
+      const start1 = new Promise<{
+        mode: string;
+        safeZone: { stage: number; currentRadius: number };
+        vehicles: { id: string; x: number; z: number }[];
+      }>((resolve) => {
+        c1.once("match:started", resolve);
+      });
+      await new Promise<ActionAck<RoomState>>((resolve) => {
+        c1.emit("room:start", resolve);
+      });
+      const m1 = await start1;
+      expect(m1.mode).toBe("squad");
+      expect(m1.safeZone.stage).toBe(1);
+      expect(m1.safeZone.currentRadius).toBeGreaterThan(200);
+      expect(m1.vehicles.length).toBeGreaterThanOrEqual(12);
+
+      // Server rejects entering a distant vehicle
+      const farVeh = m1.vehicles[m1.vehicles.length - 1];
+      if (farVeh) {
+        const enterRes = await new Promise<ActionAck<unknown>>((resolve) => {
+          c1.emit("vehicle:enter", { vehicleId: farVeh.id }, resolve);
+        });
+        expect(enterRes.ok).toBe(false);
+      }
+
+      // Server validates combat:hit after firing starter pistol & emits combat:damage to both clients
+      const dmgPromise = new Promise<{ targetId: string; hpDamage: number; remainingHealth: number }>(
+        (resolve) => {
+          c2.once("combat:damage", resolve);
+        },
+      );
+      c1.emit("weapon:fire", { slot: "pistol" });
+      c1.emit("combat:hit", { targetId: id2.data.playerId, headshot: false });
+      const dmgEvt = await dmgPromise;
+      expect(dmgEvt.targetId).toBe(id2.data.playerId);
+      expect(dmgEvt.hpDamage).toBeGreaterThan(0);
+      expect(dmgEvt.remainingHealth).toBeLessThan(100);
+    } finally {
+      c1.disconnect();
+      c2.disconnect();
+    }
+  });
 });
+

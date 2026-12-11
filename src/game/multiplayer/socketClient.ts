@@ -1,7 +1,12 @@
 import { io, type Socket } from "socket.io-client";
 
+import { getFirebaseIdToken, useAuth } from "../auth/authStore";
+import { clearAiCombatants } from "../battle/aiOpponents";
+import { useMatch } from "../battle/matchStore";
+import type { GameMode } from "../data";
 import { applyServerCorrection, playerRuntime, setPlayerSpawn } from "../map/playerState";
 import { useGame } from "../store";
+import { applyServerVehiclesSnapshot } from "../vehicles/vehicleStore";
 import { registerInventoryMultiplayerHandlers, useInventory } from "../weapons/inventoryStore";
 import { useMultiplayer } from "./multiplayerStore";
 import {
@@ -20,6 +25,7 @@ import {
   removeRemotePlayer,
   triggerRemoteWeaponEvent,
 } from "./remotePlayers";
+import { bindBattleAndVehicleSocketEvents, resetMultiplayerBattleState } from "./socketBattleBindings";
 
 type GameSocket = Socket<ServerToClientEvents, ClientToServerEvents>;
 
@@ -88,23 +94,26 @@ registerInventoryMultiplayerHandlers({
 function sendIdentify(target: GameSocket) {
   const mp = useMultiplayer.getState();
   const game = useGame.getState();
-  const cleanName = sanitizeUsername(mp.username) || `UNIT_${Math.floor(1000 + Math.random() * 9000)}`;
+  const authProfile = useAuth.getState().profile;
+  const preferredName = authProfile?.username ?? mp.username;
+  const cleanName = sanitizeUsername(preferredName) || `UNIT_${Math.floor(1000 + Math.random() * 9000)}`;
   const skinIndex = clampSkinIndex(game.skinIndex);
   lastKnownSkin = skinIndex;
 
-  target.emit(
-    "player:identify",
-    { username: cleanName, skinIndex, savedFriends: mp.savedFriends },
-    (ack) => {
-      if (!ack) return;
-      if (ack.ok) {
-        useMultiplayer.getState().setSession(ack.data.playerId, ack.data.username);
-        useMultiplayer.getState().setNetworkError(null);
-      } else {
-        useMultiplayer.getState().setNetworkError(ack.error);
-      }
-    },
-  );
+  void getFirebaseIdToken().then((token) => {
+      const payload = token
+        ? { username: cleanName, skinIndex, savedFriends: mp.savedFriends, idToken: token }
+        : { username: cleanName, skinIndex, savedFriends: mp.savedFriends };
+      target.emit("player:identify", payload, (ack) => {
+        if (!ack) return;
+        if (ack.ok) {
+          useMultiplayer.getState().setSession(ack.data.playerId, ack.data.username);
+          useMultiplayer.getState().setNetworkError(null);
+        } else {
+          useMultiplayer.getState().setNetworkError(ack.error);
+        }
+      });
+    });
 }
 
 function startPingLoop(target: GameSocket) {
@@ -199,8 +208,9 @@ export function connectMultiplayer(): GameSocket {
     }
   });
 
-  client.on("match:started", ({ spawn, players, inventory, loot }) => {
+  client.on("match:started", ({ mode, spawn, players, inventory, loot, safeZone, vehicles }) => {
     clearRemotePlayers();
+    clearAiCombatants();
     setPlayerSpawn(spawn.x, spawn.y, spawn.z, spawn.yaw);
     const invStore = useInventory.getState();
     invStore.applyServerState(inventory);
@@ -208,6 +218,8 @@ export function connectMultiplayer(): GameSocket {
 
     const mp = useMultiplayer.getState();
     const count = applyWorldSnapshot(players, mp.playerId);
+    applyServerVehiclesSnapshot(vehicles ?? [], mp.playerId);
+    useMatch.getState().startMultiplayerMatch(mode ?? "solo", Math.max(1, players.length), safeZone);
     mp.setRemotePlayerCount(count);
     mp.setInMultiplayerMatch(true);
     mp.setMultiplayerOpen(false);
@@ -215,6 +227,8 @@ export function connectMultiplayer(): GameSocket {
     useGame.getState().setPanel(null);
     useGame.getState().setScreen("playing");
   });
+
+  bindBattleAndVehicleSocketEvents(client, () => socket);
 
   client.on("world:snapshot", ({ players }) => {
     const mp = useMultiplayer.getState();
@@ -271,6 +285,7 @@ export function connectMultiplayer(): GameSocket {
 export function disconnectMultiplayer() {
   stopPingLoop();
   clearRemotePlayers();
+  resetMultiplayerBattleState();
   if (socket) {
     socket.disconnect();
     socket.removeAllListeners();
@@ -321,12 +336,17 @@ export function refreshRooms() {
   if (socket?.connected) socket.emit("rooms:refresh");
 }
 
-export function createRoom(name: string, isPrivate: boolean): Promise<ActionAck<RoomState>> {
+export function createRoom(
+  name: string,
+  isPrivate: boolean,
+  mode?: GameMode,
+): Promise<ActionAck<RoomState>> {
   const client = ensureConnectedSocket();
   if (!client) return Promise.resolve({ ok: false, error: "Not connected to multiplayer server." });
   const skinIndex = clampSkinIndex(useGame.getState().skinIndex);
+  const selectedMode = mode ?? useGame.getState().mode;
   return new Promise((resolve) => {
-    client.emit("room:create", { name, isPrivate, skinIndex }, (ack) => {
+    client.emit("room:create", { name, isPrivate, skinIndex, mode: selectedMode }, (ack) => {
       if (ack.ok) {
         useMultiplayer.getState().setRoom(ack.data);
         useMultiplayer.getState().setNetworkError(null);
@@ -356,12 +376,13 @@ export function joinRoom(rawCode: string): Promise<ActionAck<RoomState>> {
   });
 }
 
-export function quickPlayRoom(): Promise<ActionAck<RoomState>> {
+export function quickPlayRoom(mode?: GameMode): Promise<ActionAck<RoomState>> {
   const client = ensureConnectedSocket();
   if (!client) return Promise.resolve({ ok: false, error: "Not connected to multiplayer server." });
   const skinIndex = clampSkinIndex(useGame.getState().skinIndex);
+  const selectedMode = mode ?? useGame.getState().mode;
   return new Promise((resolve) => {
-    client.emit("room:quickplay", { skinIndex }, (ack) => {
+    client.emit("room:quickplay", { skinIndex, mode: selectedMode }, (ack) => {
       if (ack.ok) {
         useMultiplayer.getState().setRoom(ack.data);
         useMultiplayer.getState().setNetworkError(null);

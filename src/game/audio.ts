@@ -271,3 +271,100 @@ export function playLandThud(impactStrength = 0.5) {
   osc.start(now);
   osc.stop(now + 0.14);
 }
+
+export function playHitMarker(eliminated = false) {
+  if (!graph) return;
+  const { ctx, sfxBus } = graph;
+  const now = ctx.currentTime;
+  const osc = ctx.createOscillator();
+  osc.type = eliminated ? "sawtooth" : "triangle";
+  osc.frequency.setValueAtTime(eliminated ? 1280 : 940, now);
+  osc.frequency.exponentialRampToValueAtTime(eliminated ? 620 : 520, now + 0.06);
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(eliminated ? 0.24 : 0.16, now);
+  g.gain.exponentialRampToValueAtTime(0.001, now + 0.07);
+  osc.connect(g).connect(sfxBus);
+  osc.start(now);
+  osc.stop(now + 0.075);
+}
+
+export function playDamageImpact(armorHit: boolean) {
+  if (!graph) return;
+  const { ctx, sfxBus } = graph;
+  const now = ctx.currentTime;
+  const osc = ctx.createOscillator();
+  osc.type = armorHit ? "square" : "sawtooth";
+  osc.frequency.setValueAtTime(armorHit ? 420 : 165, now);
+  osc.frequency.exponentialRampToValueAtTime(armorHit ? 140 : 48, now + 0.14);
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0.24, now);
+  g.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+  osc.connect(g).connect(sfxBus);
+  osc.start(now);
+  osc.stop(now + 0.17);
+}
+
+export function playVictoryFanfare() {
+  if (!graph) return;
+  const { ctx, sfxBus } = graph;
+  const now = ctx.currentTime;
+  const chord = [440, 554.37, 659.25, 880];
+  chord.forEach((hz, idx) => {
+    const start = now + idx * 0.09;
+    const osc = ctx.createOscillator();
+    osc.type = "triangle";
+    osc.frequency.setValueAtTime(hz, start);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.18, start);
+    g.gain.exponentialRampToValueAtTime(0.001, start + 0.55);
+    osc.connect(g).connect(sfxBus);
+    osc.start(start);
+    osc.stop(start + 0.58);
+  });
+}
+
+// Continuous vehicle engine oscillator routed through sfxBus so mute/SFX sliders always apply
+let engineNodes: { osc: OscillatorNode; sub: OscillatorNode; filter: BiquadFilterNode; gain: GainNode } | null = null;
+
+export function updateVehicleEngineSound(
+  active: boolean,
+  speedRatio: number,
+  pitchScale = 1,
+) {
+  if (!graph) return;
+  const { ctx, sfxBus } = graph;
+  const now = ctx.currentTime;
+
+  if (!active) {
+    if (engineNodes) {
+      engineNodes.gain.gain.setTargetAtTime(0.0001, now, 0.08);
+    }
+    return;
+  }
+
+  if (!engineNodes) {
+    const osc = ctx.createOscillator();
+    osc.type = "sawtooth";
+    const sub = ctx.createOscillator();
+    sub.type = "triangle";
+    const filter = ctx.createBiquadFilter();
+    filter.type = "lowpass";
+    filter.frequency.value = 260;
+    const gain = ctx.createGain();
+    gain.gain.value = 0.0001;
+    osc.connect(filter);
+    sub.connect(filter);
+    filter.connect(gain).connect(sfxBus);
+    osc.start();
+    sub.start();
+    engineNodes = { osc, sub, filter, gain };
+  }
+
+  const clamped = Math.max(0, Math.min(1.2, speedRatio));
+  const baseHz = (46 + clamped * 118) * pitchScale;
+  engineNodes.osc.frequency.setTargetAtTime(baseHz, now, 0.06);
+  engineNodes.sub.frequency.setTargetAtTime(baseHz * 0.5, now, 0.06);
+  engineNodes.filter.frequency.setTargetAtTime(220 + clamped * 680, now, 0.08);
+  engineNodes.gain.gain.setTargetAtTime(0.065 + clamped * 0.09, now, 0.08);
+}
+

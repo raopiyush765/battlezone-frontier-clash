@@ -3,21 +3,20 @@ import { useEffect, useRef } from "react";
 import * as THREE from "three";
 
 import { playLandThud, unlockAudio } from "../audio";
+import { handleInteractKey, initSoloMatchSession } from "../battle/matchSession";
+import { useMatch } from "../battle/matchStore";
 import { useMultiplayer } from "../multiplayer/multiplayerStore";
 import { emitPlayerStateIfDue } from "../multiplayer/socketClient";
 import { RobotModel } from "../scene/Hero";
 import { useGame } from "../store";
+import { useVehicles } from "../vehicles/vehicleStore";
 import { useInventory } from "../weapons/inventoryStore";
 import { getActiveWeapon, WEAPON_CATALOG } from "../weapons/weaponData";
 import { computeLocomotionState, createDefaultAnimRuntime } from "./characterAnim";
-import {
-  getFloorSlabHeight,
-  resolveCameraCollision,
-  resolvePlayerCollisions,
-} from "./mapCollision";
+import { getFloorSlabHeight, resolveCameraCollision, resolvePlayerCollisions } from "./mapCollision";
 import { WATER_Y, WORLD_RADIUS } from "./mapData";
 import { getNearestLocation, getWalkableSurfaceHeight } from "./mapTerrain";
-import { playerRuntime, resetPlayerToDefault } from "./playerState";
+import { playerRuntime } from "./playerState";
 import { ISLAND_SUN_DIR } from "./WorldEnvironment";
 
 const WALK_SPEED = 5.4;
@@ -43,7 +42,14 @@ function shortestAngleDiff(from: number, to: number): number {
 
 function isGameplayBlocked(): boolean {
   const g = useGame.getState();
-  return g.fullMapOpen || g.paused || g.inventoryOpen || g.settingsOpen || useMultiplayer.getState().multiplayerOpen;
+  return (
+    g.fullMapOpen ||
+    g.paused ||
+    g.inventoryOpen ||
+    g.settingsOpen ||
+    useMultiplayer.getState().multiplayerOpen ||
+    useMatch.getState().matchPhase !== "active"
+  );
 }
 
 export function PlayerController() {
@@ -81,12 +87,9 @@ export function PlayerController() {
   const toggleInventoryOpen = useGame((s) => s.toggleInventoryOpen);
   const activeWeaponId = useInventory((s) => getActiveWeapon(s.inventory)?.weaponId ?? null);
 
-  // Initialize solo spawn & island loot (preserving server spawn & server loot during multiplayer)
+  // Initialize solo spawn, loot, AI opponents, safe zone & vehicles (preserving server state in multiplayer)
   useEffect(() => {
-    if (!useMultiplayer.getState().inMultiplayerMatch) {
-      resetPlayerToDefault();
-      useInventory.getState().resetForSoloMatch();
-    }
+    if (!useMultiplayer.getState().inMultiplayerMatch) initSoloMatchSession();
     const initialLoc = getNearestLocation(playerRuntime.x, playerRuntime.z);
     setCurrentLocation(initialLoc?.id ?? null);
   }, [setCurrentLocation]);
@@ -142,14 +145,15 @@ export function PlayerController() {
         physicsRef.current.jumpBufferTimer = JUMP_BUFFER_TIME;
       }
 
-      // Weapon & Loot Controls
+      // Weapon, Healing, Vehicle & Loot Controls
       if (!e.repeat) {
         const inv = useInventory.getState();
         if (e.code === "Digit1") inv.equipSlot("primary1");
         else if (e.code === "Digit2") inv.equipSlot("primary2");
         else if (e.code === "Digit3") inv.equipSlot("pistol");
         else if (e.code === "KeyR") inv.startReload();
-        else if (e.code === "KeyE" && inv.nearbyLootId) inv.pickupLoot(inv.nearbyLootId);
+        else if (e.code === "KeyH") inv.useBestHealing();
+        else if (e.code === "KeyE") handleInteractKey();
       }
 
       keysRef.current[e.code] = true;
@@ -160,7 +164,7 @@ export function PlayerController() {
     };
 
     const onMouseDown = (e: MouseEvent) => {
-      if (isGameplayBlocked()) return;
+      if (isGameplayBlocked() || useVehicles.getState().activeVehicleId !== null) return;
       unlockAudio();
 
       if (e.button === 2) {
@@ -280,17 +284,32 @@ export function PlayerController() {
     const gState = useGame.getState();
     const invState = useInventory.getState();
 
-    // Advance weapon reload, recoil & equip timers
+    // Advance weapon reload, healing, recoil & equip timers
     invState.tickWeaponTimers(dt);
+
+    // Yield movement & camera to VehiclesLayer while driving a vehicle
+    if (useVehicles.getState().activeVehicleId !== null) {
+      if (avatarRef.current) avatarRef.current.visible = false;
+      if (sunLightRef.current) {
+        _sunTarget.set(playerRuntime.x, playerRuntime.y, playerRuntime.z);
+        sunLightRef.current.target.position.copy(_sunTarget);
+        sunLightRef.current.target.updateMatrixWorld();
+        sunLightRef.current.position.set(
+          playerRuntime.x + ISLAND_SUN_DIR.x * 130,
+          playerRuntime.y + ISLAND_SUN_DIR.y * 130,
+          playerRuntime.z + ISLAND_SUN_DIR.z * 130,
+        );
+      }
+      emitPlayerStateIfDue(performance.now());
+      return;
+    }
 
     // Full-auto sustained fire (PC Left Mouse or Mobile Fire button)
     const activeWep = getActiveWeapon(invState.inventory);
     const isAuto = activeWep ? WEAPON_CATALOG[activeWep.weaponId].automatic : false;
     if (!blocked && ((mouseRef.current.leftDown && isAuto) || playerRuntime.touchFire)) {
       invState.triggerFire();
-      if (!isAuto && playerRuntime.touchFire) {
-        playerRuntime.touchFire = false;
-      }
+      if (!isAuto && playerRuntime.touchFire) playerRuntime.touchFire = false;
     }
 
     // Apply touch look deltas scaled by sensitivity

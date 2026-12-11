@@ -11,14 +11,16 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 
+import { useMatch } from "../battle/matchStore";
 import { useT } from "../i18n";
 import { getBakedIslandMap, worldToMapNorm } from "../map/mapCanvas";
-import { getLocationById, MAP_LOCATIONS } from "../map/mapData";
+import { getLocationById, MAP_LOCATIONS, WORLD_SIZE } from "../map/mapData";
 import { playerRuntime } from "../map/playerState";
 import { useMultiplayer } from "../multiplayer/multiplayerStore";
 import { getRemotePlayersIterable } from "../multiplayer/remotePlayers";
 import { leaveRoom } from "../multiplayer/socketClient";
 import { useGame } from "../store";
+import { getVehiclesIterable, useVehicles } from "../vehicles/vehicleStore";
 import { FullscreenButton, IconButton, SettingsButton, SoundButton } from "./controls";
 
 const MINIMAP_PX = 184;
@@ -193,8 +195,45 @@ function InteractiveMinimap() {
           ctx.fill();
         }
 
+        // Safe Zone & Next Zone circles on minimap
+        const zone = useMatch.getState().safeZone;
+        const pxPerWorld = (baseMap.width / WORLD_SIZE) * (size / srcSize);
+        if (zone.currentRadius > 0.5) {
+          const zNorm = worldToMapNorm(zone.currentX, zone.currentZ);
+          const zx = ((zNorm.u * baseMap.width - sx) / srcSize) * size;
+          const zy = ((zNorm.v * baseMap.height - sy) / srcSize) * size;
+          ctx.beginPath();
+          ctx.arc(zx, zy, zone.currentRadius * pxPerWorld, 0, Math.PI * 2);
+          ctx.strokeStyle = "rgba(56, 189, 248, 0.92)";
+          ctx.lineWidth = 2;
+          ctx.stroke();
+        }
+        if (zone.nextRadius > 0.5) {
+          const nNorm = worldToMapNorm(zone.nextX, zone.nextZ);
+          const nx = ((nNorm.u * baseMap.width - sx) / srcSize) * size;
+          const ny = ((nNorm.v * baseMap.height - sy) / srcSize) * size;
+          ctx.beginPath();
+          ctx.setLineDash([4, 3]);
+          ctx.arc(nx, ny, zone.nextRadius * pxPerWorld, 0, Math.PI * 2);
+          ctx.strokeStyle = "rgba(248, 250, 252, 0.78)";
+          ctx.lineWidth = 1.4;
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
+
+        // Nearby vehicles on minimap
+        for (const veh of getVehiclesIterable()) {
+          const vNorm = worldToMapNorm(veh.x, veh.z);
+          const vx = ((vNorm.u * baseMap.width - sx) / srcSize) * size;
+          const vy = ((vNorm.v * baseMap.height - sy) / srcSize) * size;
+          if (vx < -6 || vx > size + 6 || vy < -6 || vy > size + 6) continue;
+          ctx.fillStyle = "#facc15";
+          ctx.fillRect(vx - 2.5, vy - 2.5, 5, 5);
+        }
+
         // Connected multiplayer remote players
         for (const rp of getRemotePlayersIterable()) {
+          if (!rp.alive) continue;
           const rNorm = worldToMapNorm(rp.rx, rp.rz);
           const rx = ((rNorm.u * baseMap.width - sx) / srcSize) * size;
           const ry = ((rNorm.v * baseMap.height - sy) / srcSize) * size;
@@ -449,9 +488,10 @@ export function MapHud() {
   const remotePlayerCount = useMultiplayer((s) => s.remotePlayerCount);
   const multiplayerOpen = useMultiplayer((s) => s.multiplayerOpen);
 
+  const activeVehicleId = useVehicles((s) => s.activeVehicleId);
   const loc = currentLocationId ? getLocationById(currentLocationId) : undefined;
   const totalOnline = remotePlayerCount + 1;
-  const hideTouch = fullMapOpen || paused || inventoryOpen || multiplayerOpen;
+  const hideTouch = fullMapOpen || paused || inventoryOpen || multiplayerOpen || activeVehicleId !== null;
 
   function handleExitToLobby() {
     if (inMultiplayerMatch || room) {

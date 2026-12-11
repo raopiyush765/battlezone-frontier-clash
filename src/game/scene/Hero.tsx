@@ -285,13 +285,13 @@ function RobotArm({
 
           {isRight && equippedWeapon ? (
             <group
-              ref={weaponMountRef}
+              ref={weaponMountRef ?? null}
               position={[0.04, -0.02, 0.16]}
               rotation={[-0.36, 0.22, -0.1]}
               scale={1.08}
             >
               <WeaponModel3D weaponId={equippedWeapon} showMuzzleFlash={false} />
-              <group ref={muzzleFlashRef} visible={false} position={[0, 0.03, 0.62]}>
+              <group ref={muzzleFlashRef ?? null} visible={false} position={[0, 0.03, 0.62]}>
                 <mesh rotation-x={Math.PI / 2}>
                   <coneGeometry args={[0.13, 0.3, 5]} />
                   <meshBasicMaterial color="#ffe066" transparent opacity={0.92} />

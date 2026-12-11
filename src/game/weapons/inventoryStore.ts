@@ -9,19 +9,21 @@ import {
   playWeaponShot,
 } from "../audio";
 import { playerRuntime } from "../map/playerState";
-import { generateIslandLoot } from "./lootGenerator";
 import {
   applyDropAmmo,
   applyDropHealing,
   applyDropWeapon,
   applyFireShot,
+  applyIncomingDamage,
   applyLootPickup,
   applyReload,
   applySwapPrimarySlots,
   applyUseHealing,
   cloneInventory,
 } from "./inventoryLogic";
+import { generateIslandLoot } from "./lootGenerator";
 import {
+  HEALING_CATALOG,
   WEAPON_CATALOG,
   createStarterInventory,
   getActiveWeapon,
@@ -43,16 +45,26 @@ type MultiplayerHandlers = {
   sendPickup: (lootId: string) => void;
   sendEquip: (slot: WeaponSlotKey) => void;
   sendSwapPrimary: () => void;
-  sendDrop: (payload: { kind: "weapon"; slot: WeaponSlotKey } | { kind: "ammo"; ammoType: AmmoType } | { kind: "healing"; healingId: HealingId }) => void;
+  sendDrop: (
+    payload:
+      | { kind: "weapon"; slot: WeaponSlotKey }
+      | { kind: "ammo"; ammoType: AmmoType }
+      | { kind: "healing"; healingId: HealingId },
+  ) => void;
   sendUseHealing: (healingId: HealingId) => void;
   sendFire: (slot: WeaponSlotKey) => void;
   sendReload: (slot: WeaponSlotKey) => void;
 };
 
 let mpHandlers: MultiplayerHandlers | null = null;
+let onShotFiredHook: ((weaponId: string) => void) | null = null;
 
 export function registerInventoryMultiplayerHandlers(handlers: MultiplayerHandlers) {
   mpHandlers = handlers;
+}
+
+export function registerOnShotFiredHook(hook: ((weaponId: string) => void) | null) {
+  onShotFiredHook = hook;
 }
 
 type InventoryState = {
@@ -62,6 +74,10 @@ type InventoryState = {
   reloading: boolean;
   reloadProgress: number;
   reloadDurationSec: number;
+  healingActive: boolean;
+  healingItemId: HealingId | null;
+  healingProgress: number;
+  healingDurationSec: number;
   equipProgress: number;
   aiming: boolean;
   lastShotAtMs: number;
@@ -90,13 +106,15 @@ type InventoryState = {
   dropAmmo: (ammoType: AmmoType) => void;
   dropHealing: (healingId: HealingId) => void;
   useHealing: (healingId: HealingId) => void;
+  useBestHealing: () => void;
+  cancelHealing: () => void;
+  applyLocalDamage: (rawDamage: number, ignoreArmor?: boolean) => { hpDamage: number; armorDamage: number; eliminated: boolean };
   triggerFire: () => boolean;
   startReload: () => void;
   tickWeaponTimers: (dt: number) => void;
 };
 
 const SLOT_ORDER: readonly WeaponSlotKey[] = ["primary1", "primary2", "pistol"];
-
 let noticeSeq = 1;
 
 export const useInventory = create<InventoryState>()((set, get) => ({
@@ -106,6 +124,10 @@ export const useInventory = create<InventoryState>()((set, get) => ({
   reloading: false,
   reloadProgress: 0,
   reloadDurationSec: 1.5,
+  healingActive: false,
+  healingItemId: null,
+  healingProgress: 0,
+  healingDurationSec: 2,
   equipProgress: 1,
   aiming: false,
   lastShotAtMs: 0,
@@ -119,6 +141,9 @@ export const useInventory = create<InventoryState>()((set, get) => ({
       nearbyLootId: null,
       reloading: false,
       reloadProgress: 0,
+      healingActive: false,
+      healingItemId: null,
+      healingProgress: 0,
       equipProgress: 1,
       aiming: false,
       firingTimer: 0,
@@ -167,6 +192,9 @@ export const useInventory = create<InventoryState>()((set, get) => ({
       inventory: { ...s.inventory, activeSlot: slot },
       reloading: false,
       reloadProgress: 0,
+      healingActive: false,
+      healingItemId: null,
+      healingProgress: 0,
       equipProgress: 0.05,
     });
     if (mpHandlers?.isMultiplayer()) {
@@ -275,24 +303,69 @@ export const useInventory = create<InventoryState>()((set, get) => ({
 
   useHealing: (healingId) => {
     const s = get();
-    if (mpHandlers?.isMultiplayer()) {
-      playHealSound();
-      mpHandlers.sendUseHealing(healingId);
+    if (s.healingActive) return;
+    if (s.inventory.healing[healingId] <= 0) {
+      s.pushNotice("No healing item remaining", "#fbbf24");
       return;
     }
-    const res = applyUseHealing(s.inventory, healingId);
-    if (!res.ok) {
-      s.pushNotice(res.message, "#fbbf24");
+    const spec = HEALING_CATALOG[healingId];
+    const needsHealth = spec.healthGain > 0 && s.inventory.health < 100;
+    const needsArmor = spec.armorGain > 0 && s.inventory.armor < 100;
+    if (!needsHealth && !needsArmor) {
+      s.pushNotice("Health & armor are already full", "#fbbf24");
       return;
     }
     playHealSound();
+    set({
+      healingActive: true,
+      healingItemId: healingId,
+      healingProgress: 0.01,
+      healingDurationSec: spec.castSec,
+      reloading: false,
+      reloadProgress: 0,
+    });
+  },
+
+  useBestHealing: () => {
+    const s = get();
+    const inv = s.inventory;
+    if (inv.health < 55 && inv.healing.medkit > 0) {
+      s.useHealing("medkit");
+      return;
+    }
+    if ((inv.armor < 70 || inv.health < 80) && inv.healing["shield-cell"] > 0) {
+      s.useHealing("shield-cell");
+      return;
+    }
+    if (inv.health < 100 && inv.healing.bandage > 0) {
+      s.useHealing("bandage");
+      return;
+    }
+    if (inv.health < 100 && inv.healing.medkit > 0) {
+      s.useHealing("medkit");
+      return;
+    }
+    s.pushNotice("No usable healing supplies", "#fbbf24");
+  },
+
+  cancelHealing: () => {
+    if (!get().healingActive) return;
+    set({ healingActive: false, healingItemId: null, healingProgress: 0 });
+  },
+
+  applyLocalDamage: (rawDamage, ignoreArmor = false) => {
+    const s = get();
+    const res = applyIncomingDamage(s.inventory, rawDamage, ignoreArmor);
     set({ inventory: res.inventory });
-    s.pushNotice(res.message, "#34d399");
+    return { hpDamage: res.hpDamage, armorDamage: res.armorDamage, eliminated: res.eliminated };
   },
 
   triggerFire: () => {
     const s = get();
+    if (s.inventory.health <= 0) return false;
     if (s.reloading || s.equipProgress < 0.75) return false;
+    if (s.healingActive) s.cancelHealing();
+
     const active = getActiveWeapon(s.inventory);
     if (!active) return false;
     const spec = WEAPON_CATALOG[active.weaponId];
@@ -321,12 +394,14 @@ export const useInventory = create<InventoryState>()((set, get) => ({
     if (mpHandlers?.isMultiplayer()) {
       mpHandlers.sendFire(s.inventory.activeSlot);
     }
+    onShotFiredHook?.(active.weaponId);
     return true;
   },
 
   startReload: () => {
     const s = get();
-    if (s.reloading) return;
+    if (s.reloading || s.inventory.health <= 0) return;
+    if (s.healingActive) s.cancelHealing();
     const active = getActiveWeapon(s.inventory);
     if (!active) return;
     const spec = WEAPON_CATALOG[active.weaponId];
@@ -360,6 +435,44 @@ export const useInventory = create<InventoryState>()((set, get) => ({
     if (nextEquip < 1) {
       nextEquip = Math.min(1, nextEquip + dt * 3.4);
       changed = true;
+    }
+
+    // Advance timed healing progress bar
+    if (s.healingActive && s.healingItemId) {
+      const nextHealProg = s.healingProgress + dt / Math.max(0.5, s.healingDurationSec);
+      if (nextHealProg >= 1) {
+        const hid = s.healingItemId;
+        if (mpHandlers?.isMultiplayer()) {
+          mpHandlers.sendUseHealing(hid);
+          playHealSound();
+          set({
+            healingActive: false,
+            healingItemId: null,
+            healingProgress: 0,
+            firingTimer: nextFiring,
+            equipProgress: nextEquip,
+          });
+        } else {
+          const res = applyUseHealing(s.inventory, hid);
+          playHealSound();
+          set({
+            inventory: res.ok ? res.inventory : s.inventory,
+            healingActive: false,
+            healingItemId: null,
+            healingProgress: 0,
+            firingTimer: nextFiring,
+            equipProgress: nextEquip,
+          });
+          if (res.ok) s.pushNotice(res.message, "#34d399");
+        }
+      } else {
+        set({
+          healingProgress: nextHealProg,
+          firingTimer: nextFiring,
+          equipProgress: nextEquip,
+        });
+      }
+      return;
     }
 
     if (s.reloading) {

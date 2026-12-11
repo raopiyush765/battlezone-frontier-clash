@@ -1,0 +1,188 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSafePhotoUrl(url) {
+      return url is string
+        && url.size() <= 500
+        && (url == '' || url.matches('^https://.*$') || url.matches('^/assets/.*$'));
+    }
+
+    // Strict Validation Blueprint for PlayerProfile
+    function isValidPlayerProfile(data) {
+      return data.keys().hasAll([
+          'uid',
+          'username',
+          'photoURL',
+          'level',
+          'xp',
+          'totalMatches',
+          'wins',
+          'eliminations',
+          'isGuest',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'username',
+          'photoURL',
+          'level',
+          'xp',
+          'totalMatches',
+          'wins',
+          'eliminations',
+          'isGuest',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && data.username is string
+        && data.username.size() >= 3
+        && data.username.size() <= 16
+        && data.username.matches('^[A-Za-z0-9_-]{3,16}$')
+        && isSafePhotoUrl(data.photoURL)
+        && data.level is int
+        && data.level >= 1
+        && data.level <= 999
+        && data.xp is int
+        && data.xp >= 0
+        && data.xp <= 10000000
+        && data.totalMatches is int
+        && data.totalMatches >= 0
+        && data.totalMatches <= 100000
+        && data.wins is int
+        && data.wins >= 0
+        && data.wins <= data.totalMatches
+        && data.eliminations is int
+        && data.eliminations >= 0
+        && data.eliminations <= 1000000
+        && data.isGuest is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Strict Validation Blueprint for PII-isolated PlayerPrivateAccount
+    function isValidPrivateAccount(data) {
+      return data.keys().hasAll(['uid', 'email', 'provider', 'emailVerified', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'provider', 'emailVerified', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && data.email is string
+        && data.email.size() <= 254
+        && data.provider is string
+        && data.provider.size() <= 20
+        && data.provider in ['google', 'password', 'guest']
+        && data.emailVerified is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isProfileEditAction() {
+      return incoming().diff(existing()).affectedKeys().hasOnly(['username', 'photoURL', 'isGuest', 'updatedAt']);
+    }
+
+    function isMatchStatsAction() {
+      return incoming().diff(existing()).affectedKeys().hasOnly([
+          'level',
+          'xp',
+          'totalMatches',
+          'wins',
+          'eliminations',
+          'updatedAt'
+        ])
+        && incoming().totalMatches >= existing().totalMatches
+        && incoming().totalMatches <= existing().totalMatches + 1
+        && incoming().wins >= existing().wins
+        && incoming().wins <= existing().wins + 1
+        && incoming().eliminations >= existing().eliminations
+        && incoming().eliminations <= existing().eliminations + 25
+        && incoming().xp >= existing().xp
+        && incoming().xp <= existing().xp + 2500
+        && incoming().level >= existing().level
+        && incoming().level <= existing().level + 5;
+    }
+
+    match /players/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if isSignedIn() && resource.data.uid == request.auth.uid;
+
+      allow create: if isSignedIn()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidPlayerProfile(incoming())
+        && incoming().level == 1
+        && incoming().xp == 0
+        && incoming().totalMatches == 0
+        && incoming().wins == 0
+        && incoming().eliminations == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isSignedIn()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidPlayerProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (isProfileEditAction() || isMatchStatsAction());
+
+      allow delete: if isValidId(userId) && isOwner(userId);
+
+      // Strictly owner-only private PII subcollection
+      match /private/{docId} {
+        allow get: if isValidId(userId) && isValidId(docId) && docId == 'account' && isOwner(userId);
+        allow list: if false;
+
+        allow create: if isSignedIn()
+          && isValidId(userId)
+          && isValidId(docId)
+          && docId == 'account'
+          && isOwner(userId)
+          && isValidPrivateAccount(incoming())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+
+        allow update: if isSignedIn()
+          && isValidId(userId)
+          && isValidId(docId)
+          && docId == 'account'
+          && isOwner(userId)
+          && isValidPrivateAccount(incoming())
+          && incoming().uid == existing().uid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'provider', 'emailVerified', 'updatedAt']);
+
+        allow delete: if isValidId(userId) && isValidId(docId) && docId == 'account' && isOwner(userId);
+      }
+    }
+  }
+}

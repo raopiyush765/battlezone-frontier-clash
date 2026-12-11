@@ -128,6 +128,7 @@ function RemotePlayerAvatar({ playerId }: { playerId: string }) {
     }
 
     if (rootRef.current) {
+      rootRef.current.visible = p.alive && p.vehicleId === null;
       rootRef.current.position.set(p.rx, p.ry, p.rz);
       rootRef.current.rotation.y = p.rYaw;
     }

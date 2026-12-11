@@ -44,14 +44,14 @@ const SPECIALTY_WEAPON_BY_INDEX: readonly WeaponId[] = [
 ];
 
 const SPECIALTY_EQUIP_BY_INDEX: readonly EquipmentId[] = [
-  "helmet-1",
-  "vest-2",
+  "vest-1",
+  "vest-3", // Military Base Lv.3 Armor
   "pack-1",
   "helmet-2",
-  "pack-1",
-  "helmet-2",
-  "pack-2",
   "vest-2",
+  "helmet-3", // Sky Mountain Lv.3 Helmet
+  "pack-3", // Harbor Lv.3 Pack
+  "vest-3", // Power Plant Lv.3 Armor
 ];
 
 export function makeLootItem(

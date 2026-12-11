@@ -38,11 +38,16 @@ export type ServerRoomPlayer = {
   skinIndex: number;
   ready: boolean;
   health: number;
+  alive: boolean;
+  eliminations: number;
+  vehicleId: string | null;
   connected: boolean;
   spawnIndex: number;
   inventory: PlayerInventory;
   lastShotAt: number;
+  lastHitClaimAt: number;
   reloadCompleteAt: number;
+  zoneDmgAccum: number;
   state: PlayerSnapshot;
   lastStateAt: number;
 };
@@ -82,11 +87,16 @@ export function createInitialServerPlayer(params: {
     skinIndex: params.skinIndex,
     ready: false,
     health: inventory.health,
+    alive: true,
+    eliminations: 0,
+    vehicleId: null,
     connected: true,
     spawnIndex: params.spawnIndex,
     inventory,
     lastShotAt: 0,
+    lastHitClaimAt: 0,
     reloadCompleteAt: 0,
+    zoneDmgAccum: 0,
     lastStateAt: now,
     state: {
       id: params.id,
@@ -109,6 +119,9 @@ export function createInitialServerPlayer(params: {
       aiming: false,
       reloading: false,
       health: inventory.health,
+      armor: inventory.armor,
+      alive: true,
+      vehicleId: null,
       ts: now,
     },
   };
@@ -132,6 +145,10 @@ export function validateAndApplyPlayerMovement(
     !isFiniteNum(input.charYaw)
   ) {
     return { ok: false, x: rp.state.x, y: rp.state.y, z: rp.state.z, reason: "invalid-input" };
+  }
+
+  if (!rp.alive || rp.vehicleId !== null) {
+    return { ok: true };
   }
 
   const dtSec = Math.max(0.03, Math.min(1.5, (now - rp.lastStateAt) / 1000));
@@ -187,6 +204,9 @@ export function validateAndApplyPlayerMovement(
     aiming: Boolean(input.aiming),
     reloading: rp.reloadCompleteAt > now,
     health: rp.health,
+    armor: rp.inventory.armor,
+    alive: rp.alive,
+    vehicleId: rp.vehicleId,
     ts: now,
   };
 

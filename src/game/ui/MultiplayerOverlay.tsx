@@ -20,7 +20,7 @@ import { useEffect, useState, type FormEvent } from "react";
 
 import { cn } from "@/lib/utils";
 
-import { SKINS } from "../data";
+import { MODES, SKINS } from "../data";
 import { useT } from "../i18n";
 import { useMultiplayer } from "../multiplayer/multiplayerStore";
 import {
@@ -99,6 +99,8 @@ export function MultiplayerOverlay() {
   const networkError = useMultiplayer((s) => s.networkError);
   const setNetworkError = useMultiplayer((s) => s.setNetworkError);
   const skinIndex = useGame((s) => s.skinIndex);
+  const mode = useGame((s) => s.mode);
+  const setMode = useGame((s) => s.setMode);
 
   const [nameInput, setNameInput] = useState(username);
   const [roomName, setRoomName] = useState("Ember Squad");
@@ -283,6 +285,24 @@ export function MultiplayerOverlay() {
                     maxLength={28}
                     className="border border-border bg-background/70 px-3 py-2 text-sm text-foreground focus:border-primary focus:outline-none"
                   />
+                  <div className="grid grid-cols-3 gap-1">
+                    {MODES.map((m) => (
+                      <button
+                        key={m}
+                        type="button"
+                        aria-pressed={mode === m}
+                        onClick={() => setMode(m)}
+                        className={cn(
+                          "border py-1 text-[11px] font-bold tracking-wider uppercase",
+                          mode === m
+                            ? "border-primary bg-primary text-primary-foreground"
+                            : "border-border bg-secondary/60 text-muted-foreground",
+                        )}
+                      >
+                        {t(m)}
+                      </button>
+                    ))}
+                  </div>
                   <div className="grid grid-cols-2 gap-1.5">
                     <button
                       type="button"
@@ -398,7 +418,7 @@ export function MultiplayerOverlay() {
                               </span>
                             </div>
                             <p className="mt-0.5 text-xs text-muted-foreground">
-                              {t("host")}: {item.hostName} · {item.status.toUpperCase()}
+                              {item.mode.toUpperCase()} · {t("host")}: {item.hostName} · {item.status.toUpperCase()}
                             </p>
                           </div>
                           <div className="flex items-center gap-3">
@@ -439,6 +459,9 @@ export function MultiplayerOverlay() {
                     <h3 className="font-display text-3xl leading-none tracking-wide text-foreground">
                       {room.name}
                     </h3>
+                    <span className="border border-primary/50 bg-primary/15 px-2 py-0.5 text-[11px] font-bold tracking-wider text-primary-glow uppercase">
+                      {room.mode.toUpperCase()}
+                    </span>
                     <span className="flex items-center gap-1 border border-border bg-background/70 px-2 py-0.5 text-[11px] font-bold tracking-wider text-muted-foreground uppercase">
                       {room.isPrivate ? <Lock className="size-3" /> : <Globe className="size-3" />}
                       {room.isPrivate ? t("privateRoom") : t("publicRoom")}

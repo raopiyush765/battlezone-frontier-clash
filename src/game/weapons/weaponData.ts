@@ -12,10 +12,13 @@ export type EquipmentSlot = "helmet" | "vest" | "backpack";
 export type EquipmentId =
   | "helmet-1"
   | "helmet-2"
+  | "helmet-3"
   | "vest-1"
   | "vest-2"
+  | "vest-3"
   | "pack-1"
-  | "pack-2";
+  | "pack-2"
+  | "pack-3";
 
 export type WeaponSlotKey = "primary1" | "primary2" | "pistol";
 
@@ -166,27 +169,30 @@ export const AMMO_META: Record<AmmoType, { label: string; color: string; pickupA
 
 export const HEALING_CATALOG: Record<
   HealingId,
-  { id: HealingId; name: string; healthGain: number; armorGain: number; color: string }
+  { id: HealingId; name: string; healthGain: number; armorGain: number; castSec: number; color: string }
 > = {
-  medkit: {
-    id: "medkit",
-    name: "TACTICAL MEDKIT",
-    healthGain: 65,
-    armorGain: 0,
-    color: "#34d399",
-  },
   bandage: {
     id: "bandage",
-    name: "FIELD BANDAGE",
-    healthGain: 25,
+    name: "SMALL MEDKIT",
+    healthGain: 30,
     armorGain: 0,
+    castSec: 1.8,
     color: "#86efac",
+  },
+  medkit: {
+    id: "medkit",
+    name: "LARGE MEDKIT",
+    healthGain: 75,
+    armorGain: 0,
+    castSec: 3.2,
+    color: "#34d399",
   },
   "shield-cell": {
     id: "shield-cell",
-    name: "NANO ARMOR CELL",
-    healthGain: 0,
+    name: "FIRST-AID SUPPLIES",
+    healthGain: 45,
     armorGain: 35,
+    castSec: 2.5,
     color: "#38bdf8",
   },
 };
@@ -197,8 +203,9 @@ export const EQUIPMENT_CATALOG: Record<
     id: EquipmentId;
     slot: EquipmentSlot;
     name: string;
-    tier: 1 | 2;
+    tier: 1 | 2 | 3;
     armorBonus: number;
+    protection: number;
     capacityBonus: number;
     color: string;
   }
@@ -208,7 +215,8 @@ export const EQUIPMENT_CATALOG: Record<
     slot: "helmet",
     name: "RECON HELMET LV.1",
     tier: 1,
-    armorBonus: 15,
+    armorBonus: 20,
+    protection: 0.25,
     capacityBonus: 0,
     color: "#60a5fa",
   },
@@ -217,27 +225,50 @@ export const EQUIPMENT_CATALOG: Record<
     slot: "helmet",
     name: "AEGIS HELMET LV.2",
     tier: 2,
-    armorBonus: 30,
+    armorBonus: 35,
+    protection: 0.4,
     capacityBonus: 0,
     color: "#c084fc",
+  },
+  "helmet-3": {
+    id: "helmet-3",
+    slot: "helmet",
+    name: "VALKYRIE HELMET LV.3",
+    tier: 3,
+    armorBonus: 50,
+    protection: 0.55,
+    capacityBonus: 0,
+    color: "#f59e0b",
   },
   "vest-1": {
     id: "vest-1",
     slot: "vest",
-    name: "KEVLAR VEST LV.1",
+    name: "ARMOR VEST LV.1",
     tier: 1,
-    armorBonus: 25,
+    armorBonus: 50,
+    protection: 0.3,
     capacityBonus: 0,
     color: "#60a5fa",
   },
   "vest-2": {
     id: "vest-2",
     slot: "vest",
-    name: "TITAN VEST LV.2",
+    name: "ARMOR VEST LV.2",
     tier: 2,
-    armorBonus: 45,
+    armorBonus: 75,
+    protection: 0.45,
     capacityBonus: 0,
     color: "#c084fc",
+  },
+  "vest-3": {
+    id: "vest-3",
+    slot: "vest",
+    name: "ARMOR VEST LV.3",
+    tier: 3,
+    armorBonus: 100,
+    protection: 0.6,
+    capacityBonus: 0,
+    color: "#f59e0b",
   },
   "pack-1": {
     id: "pack-1",
@@ -245,8 +276,9 @@ export const EQUIPMENT_CATALOG: Record<
     name: "FIELD PACK LV.1",
     tier: 1,
     armorBonus: 0,
+    protection: 0,
     capacityBonus: 60,
-    color: "#fbbf24",
+    color: "#60a5fa",
   },
   "pack-2": {
     id: "pack-2",
@@ -254,8 +286,19 @@ export const EQUIPMENT_CATALOG: Record<
     name: "COMMAND PACK LV.2",
     tier: 2,
     armorBonus: 0,
+    protection: 0,
     capacityBonus: 140,
-    color: "#f97316",
+    color: "#c084fc",
+  },
+  "pack-3": {
+    id: "pack-3",
+    slot: "backpack",
+    name: "APEX PACK LV.3",
+    tier: 3,
+    armorBonus: 0,
+    protection: 0,
+    capacityBonus: 220,
+    color: "#f59e0b",
   },
 };
 
