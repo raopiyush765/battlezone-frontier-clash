@@ -24,6 +24,7 @@ function statusDotClass(status: FriendStatus): string {
 export function FriendsPanel({ compact = false }: { compact?: boolean }) {
   const t = useT();
   const friends = useMultiplayer((s) => s.friends);
+  const recentPlayers = useMultiplayer((s) => s.recentPlayers);
   const invites = useMultiplayer((s) => s.invites);
   const room = useMultiplayer((s) => s.room);
   const connectionStatus = useMultiplayer((s) => s.connectionStatus);
@@ -190,6 +191,32 @@ export function FriendsPanel({ compact = false }: { compact?: boolean }) {
           })
         )}
       </div>
+
+      {/* Recent Players Quick Add */}
+      {recentPlayers.length > 0 ? (
+        <div className="grid gap-1.5 border-t border-border/70 pt-2">
+          <span className="text-[11px] font-bold tracking-widest text-muted-foreground uppercase">
+            {t("recentPlayers")}
+          </span>
+          <div className="flex flex-wrap gap-1.5">
+            {recentPlayers
+              .filter((name) => !friends.some((f) => f.username === name))
+              .slice(0, 6)
+              .map((name) => (
+                <button
+                  key={name}
+                  type="button"
+                  disabled={connectionStatus !== "connected"}
+                  onClick={() => void addFriend(name)}
+                  className="hud-button flex items-center gap-1 px-2 py-1 text-[11px] font-bold disabled:opacity-50"
+                >
+                  <UserPlus className="size-3 text-primary" />
+                  <span>{name}</span>
+                </button>
+              ))}
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

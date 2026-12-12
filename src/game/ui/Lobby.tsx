@@ -1,47 +1,60 @@
 import {
-  Backpack,
+  Award,
   CalendarDays,
   ChevronLeft,
   ChevronRight,
   Coins,
   Crosshair,
+  Crown,
+  Film,
   Gem,
-  Mail,
+  Gift,
+  HelpCircle,
   Map as MapIcon,
+  ShieldAlert,
+  Shirt,
   ShoppingBag,
+  Target,
+  Trophy,
   UserRound,
   Users,
-  UsersRound,
   type LucideIcon,
 } from "lucide-react";
+import { useState } from "react";
 
 import { cn } from "@/lib/utils";
-
-import { useState } from "react";
 
 import { useAuth } from "../auth/authStore";
 import { MAPS, MODES, PLAYER, SKINS } from "../data";
 import { useT } from "../i18n";
 import { useMultiplayer } from "../multiplayer/multiplayerStore";
-import { useGame, type Panel } from "../store";
+import { levelFromXp, xpForLevel } from "../progression/cosmeticsCatalog";
+import { useMissions } from "../progression/missionsStore";
+import { useProgression } from "../progression/progressionStore";
+import { useGame, type HubModal, type MissionsTab } from "../store";
 import { IconButton, SettingsButton } from "./controls";
 import { LogoMark, Wordmark } from "./Logo";
 
-const MENU: readonly { panel: Panel; icon: LucideIcon }[] = [
-  { panel: "store", icon: ShoppingBag },
-  { panel: "characters", icon: UsersRound },
-  { panel: "weapons", icon: Crosshair },
-  { panel: "inventory", icon: Backpack },
-  { panel: "events", icon: CalendarDays },
-];
+const ADMIN_EMAIL = "raopiyush765@gmail.com";
 
-function Currency({ icon: Icon, amount, tone, label }: { icon: LucideIcon; amount: number; tone: string; label: string }) {
-  const setPanel = useGame((s) => s.setPanel);
+function Currency({
+  icon: Icon,
+  amount,
+  tone,
+  label,
+  onClick,
+}: {
+  icon: LucideIcon;
+  amount: number;
+  tone: string;
+  label: string;
+  onClick: () => void;
+}) {
   return (
     <button
       type="button"
       aria-label={`${label}: ${amount}`}
-      onClick={() => setPanel("store")}
+      onClick={onClick}
       className="hud-button hud-cut flex h-10 items-center gap-1.5 px-2.5 font-display text-2xl leading-none sm:h-11 sm:px-3"
     >
       <Icon className={cn("size-5 shrink-0", tone)} strokeWidth={2.4} />
@@ -54,14 +67,22 @@ function TopBar() {
   const t = useT();
   const setPanel = useGame((s) => s.setPanel);
   const setScreen = useGame((s) => s.setScreen);
+  const setActiveModal = useGame((s) => s.setActiveModal);
+  const setTutorialOpen = useGame((s) => s.setTutorialOpen);
   const profile = useAuth((s) => s.profile);
   const setAccountSettingsOpen = useAuth((s) => s.setAccountSettingsOpen);
+  const battleCoins = useProgression((s) => s.battleCoins);
+  const battleGems = useProgression((s) => s.battleGems);
+  const xp = useProgression((s) => s.xp);
   const [avatarBroken, setAvatarBroken] = useState(false);
 
+  const level = levelFromXp(xp);
+  const curBase = xpForLevel(level);
+  const nextBase = xpForLevel(level + 1);
   const displayName = profile?.username ?? PLAYER.name;
-  const displayLevel = profile?.level ?? PLAYER.level;
-  const xpPct = profile ? Math.min(100, Math.round(((profile.xp % 1000) / 1000) * 100)) : 20;
+  const xpPct = Math.min(100, Math.round(((xp - curBase) / Math.max(1, nextBase - curBase)) * 100));
   const photoUrl = !avatarBroken && profile?.photoURL ? profile.photoURL : "";
+  const isAdmin = Boolean(profile?.email && profile.email.toLowerCase() === ADMIN_EMAIL);
 
   return (
     <div className="flex flex-wrap items-start justify-between gap-3">
@@ -76,48 +97,77 @@ function TopBar() {
           <LogoMark className="size-9 sm:size-10" />
           <Wordmark className="pt-1 text-3xl sm:text-4xl" />
         </button>
-        <button
-          type="button"
-          onClick={() => (profile ? setAccountSettingsOpen(true) : setScreen("login"))}
-          aria-label={t("account")}
-          className="hud-panel hud-cut flex items-center gap-3 py-1.5 pr-4 pl-1.5 text-left transition hover:border-primary"
-        >
-          <span className="grid size-11 shrink-0 place-items-center overflow-hidden bg-secondary text-primary-glow">
-            {photoUrl ? (
-              <img
-                src={photoUrl}
-                alt={displayName}
-                referrerPolicy="no-referrer"
-                onError={() => setAvatarBroken(true)}
-                className="size-full object-cover"
-              />
-            ) : (
-              <UserRound className="size-7" />
-            )}
-          </span>
-          <span className="min-w-0">
-            <span className="flex items-center gap-1.5 truncate text-base leading-tight font-bold">
-              {displayName}
-              {profile?.isGuest ? (
-                <span className="bg-amber-500/20 px-1 py-0.5 text-[9px] font-bold text-amber-300 uppercase">
-                  GUEST
-                </span>
-              ) : null}
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setActiveModal("profile")}
+            aria-label={t("profile")}
+            className="hud-panel hud-cut flex items-center gap-3 py-1.5 pr-4 pl-1.5 text-left transition hover:border-primary"
+          >
+            <span className="grid size-11 shrink-0 place-items-center overflow-hidden bg-secondary text-primary-glow">
+              {photoUrl ? (
+                <img
+                  src={photoUrl}
+                  alt={displayName}
+                  referrerPolicy="no-referrer"
+                  onError={() => setAvatarBroken(true)}
+                  className="size-full object-cover"
+                />
+              ) : (
+                <UserRound className="size-7" />
+              )}
             </span>
-            <span className="flex items-center gap-2 text-xs font-bold tracking-wider text-primary-glow">
-              {t("level")} {displayLevel}
-              <span className="h-1 w-16 bg-muted">
-                <span className="block h-full bg-primary" style={{ width: `${Math.max(8, xpPct)}%` }} />
+            <span className="min-w-0">
+              <span className="flex items-center gap-1.5 truncate text-base leading-tight font-bold">
+                {displayName}
+                {profile?.isGuest ? (
+                  <span className="bg-amber-500/20 px-1 py-0.5 text-[9px] font-bold text-amber-300 uppercase">
+                    GUEST
+                  </span>
+                ) : null}
+              </span>
+              <span className="flex items-center gap-2 text-xs font-bold tracking-wider text-primary-glow">
+                {t("level")} {level}
+                <span className="h-1 w-16 bg-muted">
+                  <span className="block h-full bg-primary" style={{ width: `${Math.max(8, xpPct)}%` }} />
+                </span>
               </span>
             </span>
-          </span>
-        </button>
+          </button>
+          <button
+            type="button"
+            onClick={() => (profile ? setAccountSettingsOpen(true) : setScreen("login"))}
+            className="hud-button px-2.5 py-2 text-[11px] font-bold tracking-wider uppercase"
+          >
+            {profile ? t("account") : t("signIn")}
+          </button>
+        </div>
       </div>
 
       <div className="pointer-events-auto flex flex-wrap justify-end gap-2">
-        <Currency icon={Coins} amount={PLAYER.gold} tone="text-gold" label="Gold" />
-        <Currency icon={Gem} amount={PLAYER.diamonds} tone="text-diamond" label="Diamonds" />
-        <IconButton icon={Mail} label={t("mail")} onClick={() => setPanel("mail")} />
+        <Currency
+          icon={Coins}
+          amount={battleCoins}
+          tone="text-gold"
+          label={t("battleCoins")}
+          onClick={() => setActiveModal("customize")}
+        />
+        <Currency
+          icon={Gem}
+          amount={battleGems}
+          tone="text-diamond"
+          label={t("battleGems")}
+          onClick={() => setActiveModal("customize")}
+        />
+        {isAdmin ? (
+          <IconButton
+            icon={ShieldAlert}
+            label={t("adminDashboard")}
+            onClick={() => setActiveModal("admin")}
+            className="border-rose-500/70 text-rose-300"
+          />
+        ) : null}
+        <IconButton icon={HelpCircle} label={t("tutorial")} onClick={() => setTutorialOpen(true)} />
         <IconButton icon={Users} label={t("friends")} onClick={() => setPanel("friends")} />
         <SettingsButton />
       </div>
@@ -125,24 +175,98 @@ function TopBar() {
   );
 }
 
-function SideMenu() {
+interface SideAction {
+  id: string;
+  labelKey:
+    | "customize"
+    | "store"
+    | "weapons"
+    | "missions"
+    | "achievements"
+    | "battlePass"
+    | "events"
+    | "rewards"
+    | "tournaments"
+    | "replays";
+  icon: LucideIcon;
+  modal?: HubModal;
+  missionsTab?: MissionsTab;
+  panel?: "weapons";
+  badge?: boolean;
+}
+
+const LEFT_MENU: readonly SideAction[] = [
+  { id: "customize", labelKey: "customize", icon: Shirt, modal: "customize" },
+  { id: "store", labelKey: "store", icon: ShoppingBag, modal: "customize" },
+  { id: "weapons", labelKey: "weapons", icon: Crosshair, panel: "weapons" },
+  { id: "tournaments", labelKey: "tournaments", icon: Trophy, modal: "tournaments" },
+  { id: "replays", labelKey: "replays", icon: Film, modal: "replays" },
+];
+
+const RIGHT_MENU: readonly SideAction[] = [
+  { id: "missions", labelKey: "missions", icon: Target, missionsTab: "daily" },
+  { id: "achievements", labelKey: "achievements", icon: Award, missionsTab: "achievements" },
+  { id: "battlePass", labelKey: "battlePass", icon: Crown, missionsTab: "battlepass" },
+  { id: "events", labelKey: "events", icon: CalendarDays, missionsTab: "events" },
+  { id: "rewards", labelKey: "rewards", icon: Gift, missionsTab: "rewards", badge: true },
+];
+
+function SideMenus() {
   const t = useT();
   const setPanel = useGame((s) => s.setPanel);
+  const setActiveModal = useGame((s) => s.setActiveModal);
+  const openMissionsTab = useGame((s) => s.openMissionsTab);
+  const unclaimedCount = useMissions((s) => s.getUnclaimedCount());
+
+  function trigger(item: SideAction) {
+    if (item.missionsTab) openMissionsTab(item.missionsTab);
+    else if (item.modal) setActiveModal(item.modal);
+    else if (item.panel) setPanel(item.panel);
+  }
+
   return (
-    <nav className="pointer-events-auto flex w-fit flex-col gap-2">
-      {MENU.map(({ panel, icon: Icon }) => (
-        <button
-          key={panel}
-          type="button"
-          aria-label={t(panel)}
-          onClick={() => setPanel(panel)}
-          className="hud-button hud-cut flex items-center gap-3 p-2.5 font-display text-2xl leading-none tracking-wide uppercase md:w-44 md:px-4"
-        >
-          <Icon className="size-5 shrink-0 text-primary" strokeWidth={2.2} />
-          <span className="hidden pt-1 md:block">{t(panel)}</span>
-        </button>
-      ))}
-    </nav>
+    <div className="flex min-h-0 flex-1 items-center justify-between gap-2">
+      <nav className="pointer-events-auto flex w-fit flex-col gap-1.5">
+        {LEFT_MENU.map((item) => {
+          const Icon = item.icon;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              aria-label={t(item.labelKey)}
+              onClick={() => trigger(item)}
+              className="hud-button hud-cut flex items-center gap-2.5 p-2 font-display text-xl leading-none tracking-wide uppercase md:w-44 md:px-3.5 md:text-2xl"
+            >
+              <Icon className="size-4 shrink-0 text-primary md:size-5" strokeWidth={2.2} />
+              <span className="hidden pt-1 md:block">{t(item.labelKey)}</span>
+            </button>
+          );
+        })}
+      </nav>
+
+      <nav className="pointer-events-auto flex w-fit flex-col gap-1.5">
+        {RIGHT_MENU.map((item) => {
+          const Icon = item.icon;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              aria-label={t(item.labelKey)}
+              onClick={() => trigger(item)}
+              className="hud-button hud-cut relative flex items-center justify-end gap-2.5 p-2 font-display text-xl leading-none tracking-wide uppercase md:w-44 md:px-3.5 md:text-2xl"
+            >
+              <span className="hidden pt-1 md:block">{t(item.labelKey)}</span>
+              <Icon className="size-4 shrink-0 text-primary md:size-5" strokeWidth={2.2} />
+              {item.badge && unclaimedCount > 0 ? (
+                <span className="absolute -top-1.5 -left-1.5 grid size-5 place-items-center bg-primary font-sans text-[10px] font-black text-primary-foreground">
+                  {unclaimedCount}
+                </span>
+              ) : null}
+            </button>
+          );
+        })}
+      </nav>
+    </div>
   );
 }
 
@@ -150,9 +274,19 @@ function CharacterPicker() {
   const t = useT();
   const cycleSkin = useGame((s) => s.cycleSkin);
   return (
-    <div className="pointer-events-none absolute inset-x-0 top-1/2 flex -translate-y-1/2 items-center justify-center gap-[min(52vw,26rem)]">
-      <IconButton icon={ChevronLeft} label={t("previous")} onClick={() => cycleSkin(-1)} className="pointer-events-auto" />
-      <IconButton icon={ChevronRight} label={t("next")} onClick={() => cycleSkin(1)} className="pointer-events-auto" />
+    <div className="pointer-events-none absolute inset-x-0 top-1/2 flex -translate-y-1/2 items-center justify-center gap-[min(46vw,22rem)]">
+      <IconButton
+        icon={ChevronLeft}
+        label={t("previous")}
+        onClick={() => cycleSkin(-1)}
+        className="pointer-events-auto"
+      />
+      <IconButton
+        icon={ChevronRight}
+        label={t("next")}
+        onClick={() => cycleSkin(1)}
+        className="pointer-events-auto"
+      />
     </div>
   );
 }
@@ -168,6 +302,7 @@ function BottomBar() {
   const setMultiplayerOpen = useMultiplayer((s) => s.setMultiplayerOpen);
   const room = useMultiplayer((s) => s.room);
   const invitesCount = useMultiplayer((s) => s.invites.length);
+
   return (
     <div className="pointer-events-auto relative flex flex-wrap items-end justify-between gap-3">
       <div
@@ -242,11 +377,9 @@ function BottomBar() {
 
 export function Lobby() {
   return (
-    <div className="absolute inset-0 flex flex-col gap-4 p-3 duration-700 animate-in fade-in sm:p-6">
+    <div className="absolute inset-0 flex flex-col gap-3 p-3 duration-700 animate-in fade-in sm:p-6">
       <TopBar />
-      <div className="flex min-h-0 flex-1 items-center">
-        <SideMenu />
-      </div>
+      <SideMenus />
       <CharacterPicker />
       <BottomBar />
     </div>

@@ -3,7 +3,7 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 
 import { BASE, islandHeight, seededRandom } from "./terrain";
-import { ISLAND_ORIGIN, SEA_Y } from "./world";
+import { FOREGROUND_ROCKS, ISLAND_ORIGIN } from "./world";
 
 const SAND = new THREE.Color("#b9a06c");
 const JUNGLE = new THREE.Color("#3c5527");
@@ -373,12 +373,6 @@ export function Foreground({ grain, pad }: { grain: THREE.Texture; pad: THREE.Te
     tex.needsUpdate = true;
     return tex;
   }, [grain]);
-  const rocks: readonly { p: [number, number, number]; s: [number, number, number] }[] = [
-    { p: [0, SEA_Y - 0.6, 0], s: [5.2, 2.2, 5.2] },
-    { p: [-15, SEA_Y - 0.4, -14.5], s: [4.6, 1.7, 3.8] },
-    { p: [17, SEA_Y - 0.5, -15], s: [4, 1.6, 4.4] },
-    { p: [4.6, SEA_Y - 0.3, -2.4], s: [1.6, 1.1, 1.4] },
-  ];
   return (
     <>
       <mesh position={[0, -0.2, 0]} receiveShadow castShadow>
@@ -387,8 +381,13 @@ export function Foreground({ grain, pad }: { grain: THREE.Texture; pad: THREE.Te
         <meshStandardMaterial attach="material-1" map={pad} roughness={0.85} metalness={0.1} />
         <meshStandardMaterial attach="material-2" color="#2a2b2c" />
       </mesh>
-      {rocks.map((rock) => (
-        <mesh key={rock.p.join(":")} position={rock.p} scale={rock.s} receiveShadow>
+      {FOREGROUND_ROCKS.map((rock) => (
+        <mesh
+          key={rock.p.join(":")}
+          position={[rock.p[0], rock.p[1], rock.p[2]]}
+          scale={[rock.s[0], rock.s[1], rock.s[2]]}
+          receiveShadow
+        >
           <icosahedronGeometry args={[1, 1]} />
           <meshStandardMaterial color="#5d554c" map={rockGrain} roughness={1} flatShading />
         </mesh>

@@ -1,6 +1,20 @@
-import { AlertTriangle, Clock, Crosshair, Heart, Shield, Skull, Users, X } from "lucide-react";
+import {
+  AlertTriangle,
+  BarChart3,
+  Clock,
+  CloudRain,
+  Crosshair,
+  Flag,
+  Heart,
+  Shield,
+  Skull,
+  Sun,
+  Users,
+  X,
+} from "lucide-react";
 
 import { useMatch } from "../battle/matchStore";
+import { getDayPeriod, useEnvironment } from "../environment/weatherState";
 import { useT } from "../i18n";
 import { playerRuntime } from "../map/playerState";
 import { useGame } from "../store";
@@ -26,12 +40,23 @@ export function BattleHud() {
   const fullMapOpen = useGame((s) => s.fullMapOpen);
   const paused = useGame((s) => s.paused);
   const inventoryOpen = useGame((s) => s.inventoryOpen);
+  const mode = useGame((s) => s.mode);
+  const statsPanelOpen = useGame((s) => s.statsPanelOpen);
+  const toggleStatsPanel = useGame((s) => s.toggleStatsPanel);
+  const openReportModal = useGame((s) => s.openReportModal);
+
+  const weather = useEnvironment((s) => s.weather);
+  const timeOfDay = useEnvironment((s) => s.timeOfDay);
+  const dayPeriod = getDayPeriod(timeOfDay);
 
   const matchPhase = useMatch((s) => s.matchPhase);
   const safeZone = useMatch((s) => s.safeZone);
   const matchDurationSec = useMatch((s) => s.matchDurationSec);
   const aliveCount = useMatch((s) => s.aliveCount);
+  const totalCombatants = useMatch((s) => s.totalCombatants);
   const eliminations = useMatch((s) => s.eliminations);
+  const damageDealt = useMatch((s) => s.damageDealt);
+  const distanceTravelled = useMatch((s) => s.distanceTravelled);
   const outsideZone = useMatch((s) => s.outsideZone);
   const distanceToSafe = useMatch((s) => s.distanceToSafe);
   const zoneBanner = useMatch((s) => s.zoneBanner);
@@ -122,7 +147,11 @@ export function BattleHud() {
 
       {/* Top-Center Match & Safe Zone Status Bar (directly under Tactical Compass) */}
       <div className="pointer-events-none fixed top-14 left-1/2 flex -translate-x-1/2 flex-col items-center gap-1.5 sm:top-16">
-        <div className="flex items-center gap-2.5 border border-border bg-card/88 px-3 py-1 text-[11px] font-bold tracking-wider uppercase shadow-lg backdrop-blur-sm">
+        <div className="pointer-events-auto flex flex-wrap items-center justify-center gap-2 border border-border bg-card/88 px-3 py-1 text-[11px] font-bold tracking-wider uppercase shadow-lg backdrop-blur-sm">
+          <span className="bg-primary/20 px-1.5 py-0.5 text-[10px] text-primary-glow">
+            {t(mode)}
+          </span>
+          <span className="h-3 w-px bg-border" />
           <span
             className={
               safeZone.phase === "shrinking"
@@ -157,7 +186,85 @@ export function BattleHud() {
           <span className="hidden font-mono text-muted-foreground sm:inline">
             {formatClock(matchDurationSec)}
           </span>
+          <span className="hidden h-3 w-px bg-border md:inline-block" />
+          <span className="hidden items-center gap-1 text-[10px] text-sky-200 md:flex">
+            {weather === "rain" || weather === "heavy-rain" || weather === "thunderstorm" ? (
+              <CloudRain className="size-3 text-sky-300" />
+            ) : (
+              <Sun className="size-3 text-amber-300" />
+            )}
+            {dayPeriod} · {weather}
+          </span>
+          <span className="h-3 w-px bg-border" />
+          <button
+            type="button"
+            onClick={toggleStatsPanel}
+            title={t("matchStats")}
+            aria-label={t("matchStats")}
+            className="flex items-center gap-1 text-foreground transition hover:text-primary-glow"
+          >
+            <BarChart3 className="size-3.5" />
+          </button>
         </div>
+
+        {/* Collapsible Live Match Statistics Panel */}
+        {statsPanelOpen ? (
+          <div className="pointer-events-auto w-72 border border-border bg-card/95 p-3 text-xs shadow-xl backdrop-blur-md">
+            <div className="mb-2 flex items-center justify-between border-b border-border pb-1.5">
+              <span className="font-display text-xl tracking-wider text-primary-glow uppercase">
+                {t("matchStats")}
+              </span>
+              <button
+                type="button"
+                onClick={toggleStatsPanel}
+                aria-label={t("close")}
+                className="text-muted-foreground hover:text-foreground"
+              >
+                <X className="size-4" />
+              </button>
+            </div>
+            <div className="grid grid-cols-2 gap-1.5 text-[11px]">
+              <div className="border border-border/70 bg-secondary/40 p-1.5">
+                <div className="text-muted-foreground uppercase">{t("eliminations")}</div>
+                <div className="font-mono text-base font-bold text-orange-300">{eliminations}</div>
+              </div>
+              <div className="border border-border/70 bg-secondary/40 p-1.5">
+                <div className="text-muted-foreground uppercase">{t("damageDealt")}</div>
+                <div className="font-mono text-base font-bold text-amber-300">{Math.round(damageDealt)}</div>
+              </div>
+              <div className="border border-border/70 bg-secondary/40 p-1.5">
+                <div className="text-muted-foreground uppercase">{t("survivalTime")}</div>
+                <div className="font-mono text-base font-bold text-emerald-300">
+                  {formatClock(matchDurationSec)}
+                </div>
+              </div>
+              <div className="border border-border/70 bg-secondary/40 p-1.5">
+                <div className="text-muted-foreground uppercase">{t("distanceTravelled")}</div>
+                <div className="font-mono text-base font-bold text-sky-300">
+                  {Math.round(distanceTravelled)}m
+                </div>
+              </div>
+              <div className="border border-border/70 bg-secondary/40 p-1.5">
+                <div className="text-muted-foreground uppercase">{t("playersRemaining")}</div>
+                <div className="font-mono text-base font-bold text-foreground">
+                  {aliveCount}/{totalCombatants}
+                </div>
+              </div>
+              <div className="border border-border/70 bg-secondary/40 p-1.5">
+                <div className="text-muted-foreground uppercase">{t("placement")}</div>
+                <div className="font-mono text-base font-bold text-primary-glow">#{aliveCount}</div>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => openReportModal("Suspicious Player")}
+              className="mt-2 flex w-full items-center justify-center gap-1.5 border border-rose-500/50 bg-rose-950/50 py-1.5 text-[11px] font-bold tracking-wider text-rose-200 uppercase hover:border-rose-400"
+            >
+              <Flag className="size-3.5" />
+              {t("reportPlayer")}
+            </button>
+          </div>
+        ) : null}
 
         {/* Outside Safe Zone Warning Banner */}
         {outsideZone && matchPhase === "active" ? (

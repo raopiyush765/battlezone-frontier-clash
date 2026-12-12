@@ -1,6 +1,7 @@
 import { spawnAiMatchCombatants } from "./aiOpponents";
 import { useMatch } from "./matchStore";
 import { resetPlayerToDefault } from "../map/playerState";
+import { useMissions } from "../progression/missionsStore";
 import { useGame } from "../store";
 import { initSoloVehicles, useVehicles } from "../vehicles/vehicleStore";
 import { useInventory } from "../weapons/inventoryStore";
@@ -28,5 +29,6 @@ export function handleInteractKey() {
   const inv = useInventory.getState();
   if (inv.nearbyLootId) {
     inv.pickupLoot(inv.nearbyLootId);
+    useMissions.getState().recordMetric("itemsCollected", 1);
   }
 }

@@ -14,20 +14,21 @@ import {
   normalizeRoomCode,
   sanitizeUsername,
   type ClientToServerEvents,
-  type PlayerSnapshot,
   type RoomPlayer,
   type RoomState,
   type RoomSummary,
   type ServerToClientEvents,
 } from "../src/game/multiplayer/protocol";
 import { cloneInventory } from "../src/game/weapons/inventoryLogic";
-import { evaluateRoomMatchEnd, tickRoomBattleSimulation } from "./battleTick";
+import { evaluateRoomMatchEnd } from "./battleTick";
+import { createRoomEnvironment, registerCompetitiveEvents } from "./competitiveHandlers";
 import type { EngineContext, GameIO, GameSocket, PendingInvite, PlayerSession, ServerRoom } from "./engineTypes";
 import { verifyFirebaseIdToken } from "./firebaseTokenVerifier";
 import { notifyWatchers, pushFriends, registerFriendEvents } from "./friendHandlers";
 import { registerGameplayEvents } from "./gameplayHandlers";
-import { createInitialServerPlayer, createMatchLootMap, tickPlayerReload, type ServerRoomPlayer } from "./matchState";
+import { createInitialServerPlayer, createMatchLootMap, type ServerRoomPlayer } from "./matchState";
 import { SocketRateLimiter } from "./rateLimiter";
+import { collectRoomSnapshots, launchServerMatch, tickServerWorldSnapshots } from "./roomLifecycle";
 import { getSpawnPointForSlot } from "./spawnPoints";
 import {
   collectVehicleSnapshots,
@@ -139,6 +140,7 @@ export class MultiplayerEngine {
         id: p.id,
         username: p.username,
         skinIndex: p.skinIndex,
+        ...(p.state.cosmetics ? { cosmetics: p.state.cosmetics } : {}),
         ready: p.ready,
         isHost: p.id === room.hostId,
         health: p.health,
@@ -181,6 +183,8 @@ export class MultiplayerEngine {
       socketId: socket.id,
       username: generateDefaultUsername(new Set(this.usernameToSocket.keys())),
       verifiedUid: null,
+      verifiedEmail: null,
+      emailVerified: false,
       skinIndex: 0,
       roomCode: null,
       friends: new Set(),
@@ -196,6 +200,26 @@ export class MultiplayerEngine {
     registerGameplayEvents(this.ctx, socket, session);
     registerVehicleEvents(this.ctx, socket, session);
     registerFriendEvents(this.ctx, socket, session);
+    registerCompetitiveEvents(this.ctx, socket, session, {
+      toRoomState: (room) => this.toRoomState(room),
+      broadcastRoomState: (room) => this.broadcastRoomState(room),
+      leaveCurrentRoom: (s, sess) => this.leaveCurrentRoom(s, sess),
+      createMatchmadeRoom: (mode, entries) => {
+        const first = entries[0];
+        if (!first) return;
+        const firstSocket = this.io.sockets.sockets.get(first.socketId);
+        const firstSess = this.sessions.get(first.socketId);
+        if (!firstSocket || !firstSess) return;
+        this.leaveCurrentRoom(firstSocket, firstSess);
+        const room = this.createNewRoom(firstSocket, firstSess, `${mode.toUpperCase()} Matchmade`, false, mode);
+        for (const rest of entries.slice(1)) {
+          const rs = this.io.sockets.sockets.get(rest.socketId);
+          const rSess = this.sessions.get(rest.socketId);
+          if (rs && rSess) this.joinExistingRoom(rs, rSess, room, rest.skinIndex);
+        }
+        this.launchMatch(room);
+      },
+    });
 
     socket.on("ping:check", (sentAt) => {
       if (typeof sentAt === "number" && Number.isFinite(sentAt)) socket.emit("pong:check", sentAt);
@@ -239,7 +263,11 @@ export class MultiplayerEngine {
       if (typeof payload?.idToken === "string" && payload.idToken.length > 20) {
         void verifyFirebaseIdToken(payload.idToken)
           .then((verified) => {
-            if (verified) session.verifiedUid = verified.uid;
+            if (verified) {
+              session.verifiedUid = verified.uid;
+              session.verifiedEmail = verified.email;
+              session.emailVerified = verified.emailVerified;
+            }
           })
           .catch(() => {
             // Keep unverified guest/session state if token cannot be checked offline
@@ -431,11 +459,14 @@ export class MultiplayerEngine {
       loot: createMatchLootMap(),
       vehicles: createMatchVehiclesMap(),
       safeZone: createInitialSafeZone(),
+      envState: createRoomEnvironment(),
+      envBroadcastAccum: 0,
       matchStartedAt: Date.now(),
       matchEnded: false,
       zoneTickAccum: 0,
       nextSpawnSlot: 1,
     };
+    if (session.cosmetics) hostPlayer.state.cosmetics = session.cosmetics;
     this.rooms.set(code, room);
     session.roomCode = code;
     void socket.join(code);
@@ -469,6 +500,7 @@ export class MultiplayerEngine {
       spawnIndex: slot,
       spawn,
     });
+    if (session.cosmetics) rp.state.cosmetics = session.cosmetics;
     room.players.set(session.id, rp);
     session.roomCode = room.code;
     void socket.join(room.code);
@@ -485,7 +517,7 @@ export class MultiplayerEngine {
         roomCode: room.code,
         mode: room.mode,
         spawn,
-        players: this.collectRoomSnapshots(room),
+        players: collectRoomSnapshots(room),
         inventory: cloneInventory(rp.inventory),
         loot: Array.from(room.loot.values()),
         safeZone: room.safeZone,
@@ -560,78 +592,16 @@ export class MultiplayerEngine {
 
   private launchMatch(room: ServerRoom) {
     this.cancelCountdown(room);
-    room.status = "in-match";
-    room.loot = createMatchLootMap();
-    room.vehicles = createMatchVehiclesMap();
-    room.safeZone = createInitialSafeZone();
-    room.matchStartedAt = Date.now();
-    room.matchEnded = false;
-    room.zoneTickAccum = 0;
-    const lootArray = Array.from(room.loot.values());
-    const vehicleArray = collectVehicleSnapshots(room);
-
-    let idx = 0;
-    const spawns = new Map<string, { x: number; y: number; z: number; yaw: number }>();
-    for (const rp of room.players.values()) {
-      const sp = getSpawnPointForSlot(idx++);
-      spawns.set(rp.id, sp);
-      rp.alive = true;
-      rp.health = rp.inventory.health;
-      rp.vehicleId = null;
-      rp.zoneDmgAccum = 0;
-      rp.state.x = sp.x;
-      rp.state.y = sp.y;
-      rp.state.z = sp.z;
-      rp.state.yaw = sp.yaw;
-      rp.state.charYaw = sp.yaw;
-      rp.state.vx = 0;
-      rp.state.vy = 0;
-      rp.state.vz = 0;
-      rp.state.alive = true;
-      rp.state.vehicleId = null;
-      rp.state.ts = Date.now();
-      rp.lastStateAt = Date.now();
-    }
-
-    const snapshots = this.collectRoomSnapshots(room);
-    for (const rp of room.players.values()) {
-      const sp = spawns.get(rp.id) ?? getSpawnPointForSlot(0);
-      this.io.to(rp.socketId).emit("match:started", {
-        roomCode: room.code,
-        mode: room.mode,
-        spawn: sp,
-        players: snapshots,
-        inventory: cloneInventory(rp.inventory),
-        loot: lootArray,
-        safeZone: room.safeZone,
-        vehicles: vehicleArray,
-      });
-    }
-    this.broadcastRoomState(room);
-    this.broadcastRoomList();
-    for (const rp of room.players.values()) notifyWatchers(this.ctx, rp.username);
-  }
-
-  private collectRoomSnapshots(room: ServerRoom): PlayerSnapshot[] {
-    return Array.from(room.players.values(), (rp) => ({ ...rp.state }));
+    launchServerMatch(
+      this.ctx,
+      room,
+      (r) => this.broadcastRoomState(r),
+      () => this.broadcastRoomList(),
+    );
   }
 
   private tickWorldSnapshots() {
-    const now = Date.now();
-    const dtSec = SNAPSHOT_INTERVAL_MS / 1000;
-    for (const room of this.rooms.values()) {
-      if (room.status !== "in-match" || room.players.size === 0) continue;
-      for (const rp of room.players.values()) {
-        if (tickPlayerReload(rp, now)) {
-          this.io.to(rp.socketId).emit("inventory:sync", cloneInventory(rp.inventory));
-        }
-      }
-      tickRoomBattleSimulation(this.ctx, room, dtSec, now);
-      this.io.to(room.code).emit("world:snapshot", {
-        serverTime: now,
-        players: this.collectRoomSnapshots(room),
-      });
-    }
+    tickServerWorldSnapshots(this.ctx, SNAPSHOT_INTERVAL_MS);
   }
 }
 

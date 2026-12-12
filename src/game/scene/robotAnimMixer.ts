@@ -10,6 +10,7 @@ export type RobotMixerRig = {
   mixer: THREE.AnimationMixer;
   actions: Record<LocomotionState, THREE.AnimationAction>;
   activeState: LocomotionState;
+  disposed: boolean;
 };
 
 function makeLoopClip(
@@ -129,19 +130,10 @@ function getSharedRobotClips(): Record<LocomotionState, THREE.AnimationClip> {
   return cachedClips;
 }
 
-/** Creates an isolated AnimationMixer + AnimationAction set for a single robot character instance. */
-export function createRobotMixerRig(): RobotMixerRig {
-  const driverRoot = new THREE.Group();
-  driverRoot.name = "RobotMixerRoot";
-
-  const chestOffset = new THREE.Object3D();
-  chestOffset.name = "MixerChest";
-  driverRoot.add(chestOffset);
-
-  const weaponOffset = new THREE.Object3D();
-  weaponOffset.name = "MixerWeapon";
-  driverRoot.add(weaponOffset);
-
+function buildMixerAndActions(
+  driverRoot: THREE.Group,
+  initialState: LocomotionState,
+): { mixer: THREE.AnimationMixer; actions: Record<LocomotionState, THREE.AnimationAction> } {
   const mixer = new THREE.AnimationMixer(driverRoot);
   const clips = getSharedRobotClips();
 
@@ -160,8 +152,26 @@ export function createRobotMixerRig(): RobotMixerRig {
   actions.jump.setLoop(THREE.LoopOnce, 1);
   actions.jump.clampWhenFinished = true;
 
-  actions.idle.play();
-  actions.idle.setEffectiveWeight(1);
+  actions[initialState].play();
+  actions[initialState].setEffectiveWeight(1);
+
+  return { mixer, actions };
+}
+
+/** Creates an isolated AnimationMixer + AnimationAction set for a single robot character instance. */
+export function createRobotMixerRig(): RobotMixerRig {
+  const driverRoot = new THREE.Group();
+  driverRoot.name = "RobotMixerRoot";
+
+  const chestOffset = new THREE.Object3D();
+  chestOffset.name = "MixerChest";
+  driverRoot.add(chestOffset);
+
+  const weaponOffset = new THREE.Object3D();
+  weaponOffset.name = "MixerWeapon";
+  driverRoot.add(weaponOffset);
+
+  const { mixer, actions } = buildMixerAndActions(driverRoot, "idle");
 
   return {
     driverRoot,
@@ -170,11 +180,22 @@ export function createRobotMixerRig(): RobotMixerRig {
     mixer,
     actions,
     activeState: "idle",
+    disposed: false,
   };
 }
 
 /** Cross-fades smoothly to the next locomotion AnimationAction and steps the AnimationMixer. */
 export function stepRobotMixer(rig: RobotMixerRig, nextState: LocomotionState, dt: number): void {
+  if (rig.disposed) {
+    const rebuilt = buildMixerAndActions(rig.driverRoot, nextState);
+    rig.mixer = rebuilt.mixer;
+    rig.actions = rebuilt.actions;
+    rig.activeState = nextState;
+    rig.disposed = false;
+    rig.mixer.update(dt);
+    return;
+  }
+
   if (nextState !== rig.activeState) {
     const prevAction = rig.actions[rig.activeState];
     const nextAction = rig.actions[nextState];
@@ -192,6 +213,8 @@ export function stepRobotMixer(rig: RobotMixerRig, nextState: LocomotionState, d
 }
 
 export function disposeRobotMixer(rig: RobotMixerRig): void {
+  if (rig.disposed) return;
+  rig.disposed = true;
   rig.mixer.stopAllAction();
   rig.mixer.uncacheRoot(rig.driverRoot);
 }

@@ -15,6 +15,12 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == userId;
     }
 
+    function isVerifiedAdmin() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email == 'raopiyush765@gmail.com';
+    }
+
     function isValidId(id) {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
@@ -104,6 +110,173 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    // Strict Validation Blueprint for PlayerProgressionState
+    function isValidProgressionState(data) {
+      return data.keys().hasAll([
+          'uid',
+          'battleCoins',
+          'battleGems',
+          'xp',
+          'level',
+          'unlockedIds',
+          'loadout',
+          'favoriteMode',
+          'totalDistanceMeters',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'battleCoins',
+          'battleGems',
+          'xp',
+          'level',
+          'unlockedIds',
+          'loadout',
+          'favoriteMode',
+          'totalDistanceMeters',
+          'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && data.battleCoins is int
+        && data.battleCoins >= 0
+        && data.battleCoins <= 10000000
+        && data.battleGems is int
+        && data.battleGems >= 0
+        && data.battleGems <= 1000000
+        && data.xp is int
+        && data.xp >= 0
+        && data.xp <= 10000000
+        && data.level is int
+        && data.level >= 1
+        && data.level <= 100
+        && data.unlockedIds is list
+        && data.unlockedIds.size() <= 100
+        && data.loadout is map
+        && data.favoriteMode is string
+        && data.favoriteMode in ['solo', 'duo', 'squad']
+        && data.totalDistanceMeters is int
+        && data.totalDistanceMeters >= 0
+        && data.totalDistanceMeters <= 100000000
+        && data.updatedAt is timestamp;
+    }
+
+    // Strict Validation Blueprint for PlayerMissionsState
+    function isValidMissionsState(data) {
+      return data.keys().hasAll([
+          'uid',
+          'dayKey',
+          'weekKey',
+          'dailyProgress',
+          'weeklyProgress',
+          'lifetimeProgress',
+          'battlePassXp',
+          'premiumPassUnlocked',
+          'claimedKeys',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'dayKey',
+          'weekKey',
+          'dailyProgress',
+          'weeklyProgress',
+          'lifetimeProgress',
+          'battlePassXp',
+          'premiumPassUnlocked',
+          'claimedKeys',
+          'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && data.dayKey is string
+        && data.dayKey.size() >= 6
+        && data.dayKey.size() <= 16
+        && data.weekKey is string
+        && data.weekKey.size() >= 6
+        && data.weekKey.size() <= 16
+        && data.dailyProgress is map
+        && data.weeklyProgress is map
+        && data.lifetimeProgress is map
+        && data.battlePassXp is int
+        && data.battlePassXp >= 0
+        && data.battlePassXp <= 1000000
+        && data.premiumPassUnlocked is bool
+        && data.claimedKeys is list
+        && data.claimedKeys.size() <= 200
+        && data.updatedAt is timestamp;
+    }
+
+    // Strict Validation Blueprint for MatchHistoryEntry
+    function isValidMatchHistory(data) {
+      return data.keys().hasAll([
+          'uid',
+          'matchId',
+          'mode',
+          'won',
+          'placement',
+          'totalCombatants',
+          'durationSec',
+          'eliminations',
+          'damageDealt',
+          'distanceMeters',
+          'xpEarned',
+          'coinsEarned',
+          'frameCount',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'matchId',
+          'mode',
+          'won',
+          'placement',
+          'totalCombatants',
+          'durationSec',
+          'eliminations',
+          'damageDealt',
+          'distanceMeters',
+          'xpEarned',
+          'coinsEarned',
+          'frameCount',
+          'createdAt'
+        ])
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && isValidId(data.matchId)
+        && data.mode is string
+        && data.mode in ['solo', 'duo', 'squad']
+        && data.won is bool
+        && data.placement is int
+        && data.placement >= 1
+        && data.placement <= 100
+        && data.totalCombatants is int
+        && data.totalCombatants >= 1
+        && data.totalCombatants <= 100
+        && data.durationSec is int
+        && data.durationSec >= 0
+        && data.durationSec <= 7200
+        && data.eliminations is int
+        && data.eliminations >= 0
+        && data.eliminations <= 100
+        && data.damageDealt is int
+        && data.damageDealt >= 0
+        && data.damageDealt <= 100000
+        && data.distanceMeters is int
+        && data.distanceMeters >= 0
+        && data.distanceMeters <= 100000
+        && data.xpEarned is int
+        && data.xpEarned >= 0
+        && data.xpEarned <= 10000
+        && data.coinsEarned is int
+        && data.coinsEarned >= 0
+        && data.coinsEarned <= 10000
+        && data.frameCount is int
+        && data.frameCount >= 0
+        && data.frameCount <= 300
+        && data.createdAt is timestamp;
+    }
+
     function isProfileEditAction() {
       return incoming().diff(existing()).affectedKeys().hasOnly(['username', 'photoURL', 'isGuest', 'updatedAt']);
     }
@@ -130,7 +303,7 @@ service cloud.firestore {
     }
 
     match /players/{userId} {
-      allow get: if isValidId(userId) && isOwner(userId);
+      allow get: if isValidId(userId) && (isOwner(userId) || isVerifiedAdmin());
       allow list: if isSignedIn() && resource.data.uid == request.auth.uid;
 
       allow create: if isSignedIn()
@@ -182,6 +355,95 @@ service cloud.firestore {
           && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'provider', 'emailVerified', 'updatedAt']);
 
         allow delete: if isValidId(userId) && isValidId(docId) && docId == 'account' && isOwner(userId);
+      }
+
+      // Owner-isolated progression, cosmetics & currencies subcollection
+      match /progression/{docId} {
+        allow get: if isValidId(userId) && isValidId(docId) && docId == 'state' && isOwner(userId);
+        allow list: if false;
+
+        allow create: if isSignedIn()
+          && isValidId(userId)
+          && isValidId(docId)
+          && docId == 'state'
+          && isOwner(userId)
+          && isValidProgressionState(incoming())
+          && incoming().updatedAt == request.time;
+
+        allow update: if isSignedIn()
+          && isValidId(userId)
+          && isValidId(docId)
+          && docId == 'state'
+          && isOwner(userId)
+          && isValidProgressionState(incoming())
+          && incoming().uid == existing().uid
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'battleCoins',
+            'battleGems',
+            'xp',
+            'level',
+            'unlockedIds',
+            'loadout',
+            'favoriteMode',
+            'totalDistanceMeters',
+            'updatedAt'
+          ]);
+
+        allow delete: if isValidId(userId) && isValidId(docId) && docId == 'state' && isOwner(userId);
+      }
+
+      // Owner-isolated missions, achievements & battle pass subcollection
+      match /missions/{docId} {
+        allow get: if isValidId(userId) && isValidId(docId) && docId == 'state' && isOwner(userId);
+        allow list: if false;
+
+        allow create: if isSignedIn()
+          && isValidId(userId)
+          && isValidId(docId)
+          && docId == 'state'
+          && isOwner(userId)
+          && isValidMissionsState(incoming())
+          && incoming().updatedAt == request.time;
+
+        allow update: if isSignedIn()
+          && isValidId(userId)
+          && isValidId(docId)
+          && docId == 'state'
+          && isOwner(userId)
+          && isValidMissionsState(incoming())
+          && incoming().uid == existing().uid
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'dayKey',
+            'weekKey',
+            'dailyProgress',
+            'weeklyProgress',
+            'lifetimeProgress',
+            'battlePassXp',
+            'premiumPassUnlocked',
+            'claimedKeys',
+            'updatedAt'
+          ]);
+
+        allow delete: if isValidId(userId) && isValidId(docId) && docId == 'state' && isOwner(userId);
+      }
+
+      // Owner-isolated immutable match history summaries
+      match /matchHistory/{matchId} {
+        allow get: if isValidId(userId) && isValidId(matchId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId) && resource.data.uid == request.auth.uid;
+
+        allow create: if isSignedIn()
+          && isValidId(userId)
+          && isValidId(matchId)
+          && isOwner(userId)
+          && isValidMatchHistory(incoming())
+          && incoming().matchId == matchId
+          && incoming().createdAt == request.time;
+
+        allow update: if false;
+        allow delete: if isValidId(userId) && isValidId(matchId) && isOwner(userId);
       }
     }
   }

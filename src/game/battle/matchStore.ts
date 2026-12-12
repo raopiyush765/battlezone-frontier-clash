@@ -1,10 +1,20 @@
 import { create } from "zustand";
 
-import { playDamageImpact, playHitMarker, playVictoryFanfare } from "../audio";
+import { playDamageImpact, playDefeatSting, playHitMarker, playVictoryFanfare } from "../audio";
 import { useAuth } from "../auth/authStore";
 import type { GameMode } from "../data";
 import { playerRuntime } from "../map/playerState";
+import { useMissions } from "../progression/missionsStore";
+import { useProgression } from "../progression/progressionStore";
+import { getVehiclesIterable } from "../vehicles/vehicleStore";
 import { useInventory } from "../weapons/inventoryStore";
+import { getAiCombatantsIterable } from "./aiOpponents";
+import {
+  recordReplayElimination,
+  recordReplaySnapshot,
+  startReplayRecording,
+  useReplayStore,
+} from "./replaySystem";
 import {
   advanceSafeZone,
   createInitialSafeZone,
@@ -40,6 +50,8 @@ type MatchStoreState = {
   totalCombatants: number;
   eliminations: number;
   damageDealt: number;
+  distanceTravelled: number;
+  driveDistance: number;
   placement: number;
   xpEarned: number;
   goldEarned: number;
@@ -63,6 +75,7 @@ type MatchStoreState = {
   setTeammates: (teammates: TeammateStatus[]) => void;
   setAliveCount: (count: number) => void;
   setSpectatingId: (id: string | null) => void;
+  addTravelDistance: (meters: number, inVehicle: boolean) => void;
   pushKillFeed: (killer: string, victim: string, weapon: string, isZone?: boolean) => void;
   triggerHitMarker: (damage: number, eliminated: boolean) => void;
   receiveDamageFeedback: (
@@ -86,6 +99,9 @@ type MatchStoreState = {
 
 let killSeq = 1;
 let zoneDmgAccum = 0;
+let lastPosX = 0;
+let lastPosZ = 0;
+let posInitialized = false;
 
 export const useMatch = create<MatchStoreState>()((set, get) => ({
   matchPhase: "active",
@@ -95,6 +111,8 @@ export const useMatch = create<MatchStoreState>()((set, get) => ({
   totalCombatants: 16,
   eliminations: 0,
   damageDealt: 0,
+  distanceTravelled: 0,
+  driveDistance: 0,
   placement: 1,
   xpEarned: 0,
   goldEarned: 0,
@@ -114,6 +132,9 @@ export const useMatch = create<MatchStoreState>()((set, get) => ({
 
   startSoloMatch: (mode, totalCombatants, teammates) => {
     zoneDmgAccum = 0;
+    posInitialized = false;
+    startReplayRecording(mode);
+    useMissions.getState().recordMetric("matchesPlayed", 1);
     set({
       matchPhase: "active",
       matchMode: mode,
@@ -122,6 +143,8 @@ export const useMatch = create<MatchStoreState>()((set, get) => ({
       totalCombatants,
       eliminations: 0,
       damageDealt: 0,
+      distanceTravelled: 0,
+      driveDistance: 0,
       placement: totalCombatants,
       xpEarned: 0,
       goldEarned: 0,
@@ -143,6 +166,10 @@ export const useMatch = create<MatchStoreState>()((set, get) => ({
 
   startMultiplayerMatch: (mode, totalPlayers, safeZone) => {
     zoneDmgAccum = 0;
+    posInitialized = false;
+    startReplayRecording(mode);
+    useMissions.getState().recordMetric("matchesPlayed", 1);
+    useMissions.getState().recordMetric("friendMatches", 1);
     set({
       matchPhase: "active",
       matchMode: mode,
@@ -151,6 +178,8 @@ export const useMatch = create<MatchStoreState>()((set, get) => ({
       totalCombatants: Math.max(1, totalPlayers),
       eliminations: 0,
       damageDealt: 0,
+      distanceTravelled: 0,
+      driveDistance: 0,
       placement: Math.max(1, totalPlayers),
       xpEarned: 0,
       goldEarned: 0,
@@ -193,19 +222,31 @@ export const useMatch = create<MatchStoreState>()((set, get) => ({
   setAliveCount: (aliveCount) => set({ aliveCount: Math.max(1, aliveCount) }),
   setSpectatingId: (spectatingId) => set({ spectatingId }),
 
+  addTravelDistance: (meters, inVehicle) => {
+    if (!Number.isFinite(meters) || meters <= 0 || meters > 60) return;
+    set((s) => ({
+      distanceTravelled: s.distanceTravelled + meters,
+      driveDistance: s.driveDistance + (inVehicle ? meters : 0),
+    }));
+  },
+
   pushKillFeed: (killer, victim, weapon, isZone = false) => {
     const id = `kf-${killSeq++}`;
+    recordReplayElimination(get().matchDurationSec, killer, victim, weapon);
     set((s) => ({
-      killFeed: [{ id, killer, victim, weapon, isZone, ts: Date.now() }, ...s.killFeed].slice(0, 5),
+      killFeed: [{ id, killer, victim, weapon, isZone, ts: Date.now() }, ...s.killFeed].slice(0, 6),
     }));
   },
 
   triggerHitMarker: (damage, eliminated) => {
     playHitMarker(eliminated);
+    const rounded = Math.round(damage);
+    if (rounded > 0) useMissions.getState().recordMetric("damageDealt", rounded);
+    if (eliminated) useMissions.getState().recordMetric("eliminations", 1);
     set((s) => ({
       hitMarkerTimer: eliminated ? 0.36 : 0.2,
       hitMarkerElim: eliminated,
-      damageDealt: s.damageDealt + Math.round(damage),
+      damageDealt: s.damageDealt + rounded,
       eliminations: s.eliminations + (eliminated ? 1 : 0),
     }));
   },
@@ -247,6 +288,7 @@ export const useMatch = create<MatchStoreState>()((set, get) => ({
     const goldEarned = Math.round(xpEarned * 0.45);
 
     if (won) playVictoryFanfare();
+    else playDefeatSting();
 
     set({
       matchPhase: won ? "victory" : "eliminated",
@@ -262,6 +304,33 @@ export const useMatch = create<MatchStoreState>()((set, get) => ({
         eliminations: s.eliminations,
         xpEarned,
       });
+      useProgression.getState().recordMatchProgression({
+        mode: s.matchMode,
+        won,
+        eliminations: s.eliminations,
+        distanceMeters: s.distanceTravelled,
+        xpEarned,
+        coinsEarned: goldEarned,
+      });
+      const missions = useMissions.getState();
+      missions.recordMetric("matchesCompleted", 1);
+      if (won) missions.recordMetric("wins", 1);
+      if (s.distanceTravelled > 1) missions.recordMetric("distanceMeters", Math.round(s.distanceTravelled));
+      if (s.driveDistance > 1) missions.recordMetric("driveMeters", Math.round(s.driveDistance));
+      missions.setLevelMetric(useProgression.getState().level);
+
+      useReplayStore.getState().finalizeRecording({
+        mode: s.matchMode,
+        durationSec: s.matchDurationSec,
+        won,
+        placement,
+        totalCombatants: s.totalCombatants,
+        eliminations: s.eliminations,
+        damageDealt: s.damageDealt,
+        distanceMeters: s.distanceTravelled,
+        xpEarned,
+        coinsEarned: goldEarned,
+      });
     }
   },
 
@@ -272,33 +341,96 @@ export const useMatch = create<MatchStoreState>()((set, get) => ({
       health: 100,
       armor: Math.max(50, inv.inventory.armor),
     });
+    posInitialized = false;
     set({
       matchPhase: "active",
       spectatingId: null,
       damageFlash: 0,
       damageArmorFlash: 0,
+      statsRecorded: false,
     });
   },
 
   tickBattleHud: (dt, isMultiplayer) => {
     const s = get();
+    const now = Date.now();
 
-    // Decay HUD hit / damage flashes
+    // Auto-expire old kill feed messages after 7 seconds
+    const freshFeed = s.killFeed.filter((k) => now - k.ts < 7000);
+    const feedChanged = freshFeed.length !== s.killFeed.length;
+
     const nextFlash = Math.max(0, s.damageFlash - dt * 2.2);
     const nextArmorFlash = Math.max(0, s.damageArmorFlash - dt * 2.4);
     const nextHit = Math.max(0, s.hitMarkerTimer - dt);
 
     if (s.matchPhase !== "active") {
-      if (nextFlash !== s.damageFlash || nextArmorFlash !== s.damageArmorFlash || nextHit !== s.hitMarkerTimer) {
-        set({ damageFlash: nextFlash, damageArmorFlash: nextArmorFlash, hitMarkerTimer: nextHit });
+      if (
+        feedChanged ||
+        nextFlash !== s.damageFlash ||
+        nextArmorFlash !== s.damageArmorFlash ||
+        nextHit !== s.hitMarkerTimer
+      ) {
+        set({
+          ...(feedChanged ? { killFeed: freshFeed } : {}),
+          damageFlash: nextFlash,
+          damageArmorFlash: nextArmorFlash,
+          hitMarkerTimer: nextHit,
+        });
       }
       return;
     }
+
+    // Track distance travelled + vehicle mileage smoothly
+    let stepDist = 0;
+    if (posInitialized) {
+      stepDist = Math.hypot(playerRuntime.x - lastPosX, playerRuntime.z - lastPosZ);
+      if (stepDist > 30) stepDist = 0; // Ignore spawn teleport
+    }
+    lastPosX = playerRuntime.x;
+    lastPosZ = playerRuntime.z;
+    posInitialized = true;
+
+    // Sample compact replay snapshot every 1.5s
+    const myName = useAuth.getState().profile?.username ?? "YOU";
+    const actors = [
+      {
+        id: "local",
+        name: myName,
+        x: Math.round(playerRuntime.x),
+        z: Math.round(playerRuntime.z),
+        isLocal: true,
+        alive: true,
+      },
+      ...Array.from(getAiCombatantsIterable(), (a) => ({
+        id: a.id,
+        name: a.name,
+        x: Math.round(a.x),
+        z: Math.round(a.z),
+        isLocal: false,
+        alive: a.alive,
+      })),
+    ];
+    const vehicles = Array.from(getVehiclesIterable(), (v) => ({
+      id: v.id,
+      x: Math.round(v.x),
+      z: Math.round(v.z),
+      occupied: v.driverId !== null,
+    }));
+    recordReplaySnapshot(
+      s.matchDurationSec,
+      s.safeZone.currentX,
+      s.safeZone.currentZ,
+      s.safeZone.currentRadius,
+      actors,
+      vehicles,
+    );
 
     if (isMultiplayer) {
       const outside = isOutsideSafeZone(playerRuntime.x, playerRuntime.z, s.safeZone);
       const dist = distanceOutsideSafeZone(playerRuntime.x, playerRuntime.z, s.safeZone);
       set({
+        ...(feedChanged ? { killFeed: freshFeed } : {}),
+        distanceTravelled: s.distanceTravelled + stepDist,
         damageFlash: nextFlash,
         damageArmorFlash: nextArmorFlash,
         hitMarkerTimer: nextHit,
@@ -325,8 +457,10 @@ export const useMatch = create<MatchStoreState>()((set, get) => ({
     }
 
     set({
+      ...(feedChanged ? { killFeed: freshFeed } : {}),
       safeZone: nextZone,
       matchDurationSec: s.matchDurationSec + dt,
+      distanceTravelled: s.distanceTravelled + stepDist,
       outsideZone: outside,
       distanceToSafe: dist,
       zoneBanner: nextZone.announcement ?? (s.matchDurationSec > 4 ? null : s.zoneBanner),

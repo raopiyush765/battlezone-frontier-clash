@@ -1,4 +1,5 @@
 import { cloneInventory } from "../src/game/weapons/inventoryLogic";
+import { recordSecurityEvent, validateMovementDelta } from "./antiCheat";
 import { serverHandleCombatHit } from "./battleTick";
 import type { EngineContext, GameSocket, PlayerSession } from "./engineTypes";
 import {
@@ -17,7 +18,31 @@ export function registerGameplayEvents(ctx: EngineContext, socket: GameSocket, s
     if (!ctx.limiter.allow(socket.id, "state", 45, 1_000)) return;
     const match = ctx.getMatchContext(session);
     if (!match) return;
-    const res = validateAndApplyPlayerMovement(match.rp, input, Date.now());
+    const now = Date.now();
+    const dtSec = Math.max(0.05, (now - match.rp.lastStateAt) / 1000);
+    const check = validateMovementDelta(
+      { x: match.rp.state.x, y: match.rp.state.y, z: match.rp.state.z },
+      { x: input.x, y: input.y, z: input.z },
+      dtSec,
+      match.rp.vehicleId !== null,
+    );
+    if (!check.ok && check.reason) {
+      recordSecurityEvent({
+        playerId: match.rp.id,
+        username: match.rp.username,
+        type: check.reason,
+        detail: `Speed ${check.horizontalSpeed.toFixed(1)} m/s rejected`,
+        severity: check.reason === "teleport_anomaly" ? "high" : "medium",
+      });
+      socket.emit("player:correction", {
+        x: match.rp.state.x,
+        y: match.rp.state.y,
+        z: match.rp.state.z,
+        reason: "speed-limit",
+      });
+      return;
+    }
+    const res = validateAndApplyPlayerMovement(match.rp, input, now);
     if (!res.ok) {
       socket.emit("player:correction", { x: res.x, y: res.y, z: res.z, reason: res.reason });
     }

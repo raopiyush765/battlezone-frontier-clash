@@ -2,6 +2,7 @@ import type { Server, Socket } from "socket.io";
 
 import type { SafeZoneState } from "../src/game/battle/safeZone";
 import type { GameMode } from "../src/game/data";
+import type { EnvironmentSnapshot } from "../src/game/environment/weatherState";
 import type {
   ClientToServerEvents,
   RoomInvite,
@@ -9,6 +10,7 @@ import type {
   RoomStatus,
   ServerToClientEvents,
 } from "../src/game/multiplayer/protocol";
+import type { CosmeticLoadout } from "../src/game/progression/cosmeticsCatalog";
 import type { VehicleSnapshot } from "../src/game/vehicles/vehicleData";
 import type { WorldLootItem } from "../src/game/weapons/weaponData";
 import type { ServerRoomPlayer } from "./matchState";
@@ -22,7 +24,10 @@ export type PlayerSession = {
   socketId: string;
   username: string;
   verifiedUid: string | null;
+  verifiedEmail: string | null;
+  emailVerified: boolean;
   skinIndex: number;
+  cosmetics?: CosmeticLoadout;
   roomCode: string | null;
   friends: Set<string>;
 };
@@ -41,6 +46,8 @@ export type ServerRoom = {
   loot: Map<string, WorldLootItem>;
   vehicles: Map<string, VehicleSnapshot>;
   safeZone: SafeZoneState;
+  envState: EnvironmentSnapshot;
+  envBroadcastAccum: number;
   matchStartedAt: number;
   matchEnded: boolean;
   zoneTickAccum: number;

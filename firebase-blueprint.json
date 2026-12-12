@@ -5,102 +5,91 @@
       "description": "Publicly-safe BATTLEZONE survivor game profile and career stats (no email/PII stored here).",
       "type": "object",
       "properties": {
-        "uid": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
-        "username": {
-          "type": "string",
-          "minLength": 3,
-          "maxLength": 16,
-          "pattern": "^[A-Za-z0-9_-]{3,16}$"
-        },
-        "photoURL": {
-          "type": "string",
-          "maxLength": 500
-        },
-        "level": {
-          "type": "integer",
-          "description": "Survivor rank level (1-999)."
-        },
-        "xp": {
-          "type": "integer",
-          "description": "Accumulated experience points."
-        },
-        "totalMatches": {
-          "type": "integer",
-          "description": "Total completed matches."
-        },
-        "wins": {
-          "type": "integer",
-          "description": "Total Victory Royale wins."
-        },
-        "eliminations": {
-          "type": "integer",
-          "description": "Total opponent eliminations."
-        },
-        "isGuest": {
-          "type": "boolean",
-          "description": "Whether the player is currently on a guest session."
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time"
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time"
-        }
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "username": { "type": "string", "minLength": 3, "maxLength": 16, "pattern": "^[A-Za-z0-9_-]{3,16}$" },
+        "photoURL": { "type": "string", "maxLength": 500 },
+        "level": { "type": "integer" },
+        "xp": { "type": "integer" },
+        "totalMatches": { "type": "integer" },
+        "wins": { "type": "integer" },
+        "eliminations": { "type": "integer" },
+        "isGuest": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
       },
-      "required": [
-        "uid",
-        "username",
-        "photoURL",
-        "level",
-        "xp",
-        "totalMatches",
-        "wins",
-        "eliminations",
-        "isGuest",
-        "createdAt",
-        "updatedAt"
-      ]
+      "required": ["uid", "username", "photoURL", "level", "xp", "totalMatches", "wins", "eliminations", "isGuest", "createdAt", "updatedAt"]
     },
     "PlayerPrivateAccount": {
       "title": "PlayerPrivateAccount",
       "description": "Strictly owner-isolated account PII record (email and auth provider).",
       "type": "object",
       "properties": {
-        "uid": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
-        "email": {
-          "type": "string",
-          "maxLength": 254
-        },
-        "provider": {
-          "type": "string",
-          "enum": ["google", "password", "guest"],
-          "maxLength": 20
-        },
-        "emailVerified": {
-          "type": "boolean"
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time"
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time"
-        }
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "maxLength": 254 },
+        "provider": { "type": "string", "enum": ["google", "password", "guest"], "maxLength": 20 },
+        "emailVerified": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["uid", "email", "provider", "emailVerified", "createdAt", "updatedAt"]
+    },
+    "PlayerProgressionState": {
+      "title": "PlayerProgressionState",
+      "description": "Owner-isolated cosmetic collection, equipped loadout, and fictional Battle Coins/Gems progression.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "battleCoins": { "type": "integer" },
+        "battleGems": { "type": "integer" },
+        "xp": { "type": "integer" },
+        "level": { "type": "integer" },
+        "unlockedIds": { "type": "array", "items": { "type": "string" } },
+        "loadout": { "type": "object" },
+        "favoriteMode": { "type": "string", "enum": ["solo", "duo", "squad"] },
+        "totalDistanceMeters": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "battleCoins", "battleGems", "xp", "level", "unlockedIds", "loadout", "favoriteMode", "totalDistanceMeters", "updatedAt"]
+    },
+    "PlayerMissionsState": {
+      "title": "PlayerMissionsState",
+      "description": "Owner-isolated daily/weekly missions, achievements, and 30-tier Season Battle Pass state.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "dayKey": { "type": "string", "maxLength": 16 },
+        "weekKey": { "type": "string", "maxLength": 16 },
+        "dailyProgress": { "type": "object" },
+        "weeklyProgress": { "type": "object" },
+        "lifetimeProgress": { "type": "object" },
+        "battlePassXp": { "type": "integer" },
+        "premiumPassUnlocked": { "type": "boolean" },
+        "claimedKeys": { "type": "array", "items": { "type": "string" } },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "dayKey", "weekKey", "dailyProgress", "weeklyProgress", "lifetimeProgress", "battlePassXp", "premiumPassUnlocked", "claimedKeys", "updatedAt"]
+    },
+    "MatchHistoryEntry": {
+      "title": "MatchHistoryEntry",
+      "description": "Owner-isolated completed match summary record.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "matchId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "mode": { "type": "string", "enum": ["solo", "duo", "squad"] },
+        "won": { "type": "boolean" },
+        "placement": { "type": "integer" },
+        "totalCombatants": { "type": "integer" },
+        "durationSec": { "type": "integer" },
+        "eliminations": { "type": "integer" },
+        "damageDealt": { "type": "integer" },
+        "distanceMeters": { "type": "integer" },
+        "xpEarned": { "type": "integer" },
+        "coinsEarned": { "type": "integer" },
+        "frameCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "matchId", "mode", "won", "placement", "totalCombatants", "durationSec", "eliminations", "damageDealt", "distanceMeters", "xpEarned", "coinsEarned", "frameCount", "createdAt"]
     }
   },
   "firestore": {
@@ -110,7 +99,19 @@
     },
     "/players/{userId}/private/{docId}": {
       "schema": { "$ref": "#/entities/PlayerPrivateAccount" },
-      "description": "Owner-isolated private account metadata (docId = 'account') storing verified email and provider."
+      "description": "Owner-isolated private account metadata (docId = 'account')."
+    },
+    "/players/{userId}/progression/{docId}": {
+      "schema": { "$ref": "#/entities/PlayerProgressionState" },
+      "description": "Owner-isolated cosmetics, loadout, and progression state (docId = 'state')."
+    },
+    "/players/{userId}/missions/{docId}": {
+      "schema": { "$ref": "#/entities/PlayerMissionsState" },
+      "description": "Owner-isolated missions, achievements, and battle pass state (docId = 'state')."
+    },
+    "/players/{userId}/matchHistory/{matchId}": {
+      "schema": { "$ref": "#/entities/MatchHistoryEntry" },
+      "description": "Owner-isolated match summary history records."
     }
   }
 }

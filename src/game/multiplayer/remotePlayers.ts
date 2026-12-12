@@ -1,6 +1,7 @@
-import { playWeaponShot } from "../audio";
+import { computeSpatialAudio, playWeaponShot } from "../audio";
 import type { LocomotionState } from "../map/characterAnim";
 import { playerRuntime } from "../map/playerState";
+import type { CosmeticLoadout } from "../progression/cosmeticsCatalog";
 import { WEAPON_CATALOG, type WeaponId } from "../weapons/weaponData";
 import type { PlayerSnapshot } from "./protocol";
 
@@ -8,6 +9,7 @@ export type RemotePlayerRuntime = {
   id: string;
   username: string;
   skinIndex: number;
+  cosmetics?: CosmeticLoadout;
   // Server-authoritative target state
   tx: number;
   ty: number;
@@ -79,6 +81,7 @@ export function applyWorldSnapshot(players: PlayerSnapshot[], selfId: string | n
         id: snap.id,
         username: snap.username,
         skinIndex: snap.skinIndex,
+        ...(snap.cosmetics ? { cosmetics: snap.cosmetics } : {}),
         tx: snap.x,
         ty: snap.y,
         tz: snap.z,
@@ -124,6 +127,7 @@ export function applyWorldSnapshot(players: PlayerSnapshot[], selfId: string | n
       existing.wasGrounded = snap.grounded;
       existing.username = snap.username;
       existing.skinIndex = snap.skinIndex;
+      if (snap.cosmetics) existing.cosmetics = snap.cosmetics;
       existing.tx = snap.x;
       existing.ty = snap.y;
       existing.tz = snap.z;
@@ -177,9 +181,17 @@ export function triggerRemoteWeaponEvent(
   if (type === "fire") {
     rp.firingTimer = 0.12;
     if (weaponId) {
-      const dist = Math.hypot(rp.rx - playerRuntime.x, rp.rz - playerRuntime.z);
-      const atten = Math.max(0, 1 - dist / 140);
-      playWeaponShot(WEAPON_CATALOG[weaponId].category, atten * 0.8);
+      const spatial = computeSpatialAudio(
+        rp.rx,
+        rp.rz,
+        playerRuntime.x,
+        playerRuntime.z,
+        playerRuntime.yaw,
+        150,
+      );
+      if (spatial.gain > 0.02) {
+        playWeaponShot(WEAPON_CATALOG[weaponId].category, spatial.gain * 0.85);
+      }
     }
   } else if (type === "reload") {
     rp.reloading = true;

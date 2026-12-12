@@ -25,6 +25,7 @@ import {
   removeRemotePlayer,
   triggerRemoteWeaponEvent,
 } from "./remotePlayers";
+import { bindCompetitiveSocketEvents } from "./competitiveClient";
 import { bindBattleAndVehicleSocketEvents, resetMultiplayerBattleState } from "./socketBattleBindings";
 
 type GameSocket = Socket<ServerToClientEvents, ClientToServerEvents>;
@@ -229,6 +230,7 @@ export function connectMultiplayer(): GameSocket {
   });
 
   bindBattleAndVehicleSocketEvents(client, () => socket);
+  bindCompetitiveSocketEvents(client, () => socket);
 
   client.on("world:snapshot", ({ players }) => {
     const mp = useMultiplayer.getState();

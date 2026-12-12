@@ -339,6 +339,8 @@ function InteractiveMinimap() {
 /** Mobile & tablet touch joystick, look pad, jump and sprint controls. */
 function MobileTouchControls() {
   const t = useT();
+  const hudScale = useGame((s) => s.hudScale);
+  const hudBottomOffset = useGame((s) => s.hudBottomOffset);
   const [knob, setKnob] = useState({ x: 0, y: 0 });
   const joyOrigin = useRef({ active: false, id: -1, cx: 0, cy: 0 });
   const lookTouch = useRef({ active: false, id: -1, lastX: 0, lastY: 0 });
@@ -394,6 +396,8 @@ function MobileTouchControls() {
     lookTouch.current.active = false;
   };
 
+  const scaleFactor = hudScale / 100;
+
   return (
     <div className="pointer-events-none fixed inset-0 z-20 lg:hidden">
       {/* Right-half invisible touch-look drag zone */}
@@ -411,7 +415,12 @@ function MobileTouchControls() {
         onPointerMove={onJoyMove}
         onPointerUp={onJoyUp}
         onPointerCancel={onJoyUp}
-        className="pointer-events-auto absolute bottom-6 left-5 grid size-28 touch-none place-items-center rounded-full border-2 border-border bg-card/70"
+        style={{
+          bottom: `${24 + hudBottomOffset}px`,
+          transform: `scale(${scaleFactor})`,
+          transformOrigin: "bottom left",
+        }}
+        className="pointer-events-auto absolute left-5 grid size-28 touch-none place-items-center rounded-full border-2 border-border bg-card/70"
       >
         <div
           className="size-11 rounded-full border border-primary bg-primary/80 shadow-md"
@@ -420,7 +429,14 @@ function MobileTouchControls() {
       </div>
 
       {/* Bottom-right Sprint & Jump touch pads */}
-      <div className="pointer-events-auto absolute right-5 bottom-6 flex items-center gap-3">
+      <div
+        style={{
+          bottom: `${24 + hudBottomOffset}px`,
+          transform: `scale(${scaleFactor})`,
+          transformOrigin: "bottom right",
+        }}
+        className="pointer-events-auto absolute right-5 flex items-center gap-3"
+      >
         <button
           type="button"
           onPointerDown={() => {

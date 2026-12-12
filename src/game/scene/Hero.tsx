@@ -4,6 +4,8 @@ import * as THREE from "three";
 
 import { SKINS } from "../data";
 import type { CharacterAnimRuntime } from "../map/characterAnim";
+import { getCosmeticById, type CosmeticLoadout } from "../progression/cosmeticsCatalog";
+import { useProgression } from "../progression/progressionStore";
 import { useGame } from "../store";
 import type { WeaponId } from "../weapons/weaponData";
 import { WEAPON_GRIPS } from "../weapons/weaponGrips";
@@ -24,8 +26,10 @@ import {
   disposeRobotMixer,
   setBoneQuatFromSegment,
   stepRobotMixer,
+  type RobotMixerRig,
 } from "./robotAnimMixer";
 import { ArticulatedRobotArm, type RobotMaterials } from "./RobotArmRig";
+import { RobotBackCosmetics, RobotHeadCosmetics } from "./RobotCosmetics";
 import { createWeaponSwitchState, stepWeaponSwitch } from "./weaponSwitch";
 
 const HEAD_SEGMENTS = 10;
@@ -244,12 +248,14 @@ export function RobotModel({
   animRef,
   notifyReady = false,
   lobbyPose = false,
+  cosmetics,
 }: {
   skinIndex: number;
   equippedWeapon?: WeaponId | null;
   animRef?: RefObject<CharacterAnimRuntime>;
   notifyReady?: boolean;
   lobbyPose?: boolean;
+  cosmetics?: CosmeticLoadout;
 }) {
   const root = useRef<THREE.Group>(null);
   const body = useRef<THREE.Group>(null);
@@ -282,7 +288,7 @@ export function RobotModel({
 
   const mats = useMemo(() => createRobotMaterials(), []);
   const geos = useMemo(() => createRobotGeometries(), []);
-  const mixerRig = useMemo(() => createRobotMixerRig(), []);
+  const mixerRigRef = useRef<RobotMixerRig | null>(null);
   const skin = SKINS[skinIndex] ?? SKINS[0];
   const setSceneReady = useGame((s) => s.setSceneReady);
 
@@ -292,8 +298,19 @@ export function RobotModel({
 
   useEffect(() => {
     if (notifyReady) setSceneReady();
+  }, [notifyReady, setSceneReady]);
+
+  useEffect(() => {
+    const rig = createRobotMixerRig();
+    mixerRigRef.current = rig;
     return () => {
-      disposeRobotMixer(mixerRig);
+      disposeRobotMixer(rig);
+      mixerRigRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    return () => {
       mats.armor.dispose();
       mats.frame.dispose();
       mats.darkTrim.dispose();
@@ -302,13 +319,16 @@ export function RobotModel({
       geos.headJaw.dispose();
       geos.torsoShell.dispose();
     };
-  }, [mats, geos, mixerRig, notifyReady, setSceneReady]);
+  }, [mats, geos]);
 
   useEffect(() => {
     if (!skin) return;
-    mats.armor.color.set(skin.armor);
-    mats.frame.color.set(skin.frame);
-  }, [skin, mats]);
+    const outfitItem = getCosmeticById(cosmetics?.outfit);
+    const armorHex = cosmetics?.armorTint ?? outfitItem?.primaryColor ?? skin.armor;
+    const frameHex = cosmetics?.accentTint ?? outfitItem?.accentColor ?? skin.frame;
+    mats.armor.color.set(armorHex);
+    mats.frame.color.set(frameHex);
+  }, [skin, mats, cosmetics?.outfit, cosmetics?.armorTint, cosmetics?.accentTint]);
 
   useFrame(({ clock }, rawDelta) => {
     const dt = Math.min(rawDelta, 0.05);
@@ -323,6 +343,11 @@ export function RobotModel({
     const aimPitch = anim?.aimPitch ?? 0;
 
     // 1. Step Three.js AnimationMixer (cross-fades idle breathing, walk, run, sprint, jump, fall, land clips)
+    let mixerRig = mixerRigRef.current;
+    if (!mixerRig) {
+      mixerRig = createRobotMixerRig();
+      mixerRigRef.current = mixerRig;
+    }
     stepRobotMixer(mixerRig, loco, dt);
     _eulerMixChest.setFromQuaternion(mixerRig.chestOffset.quaternion, "YXZ");
     _eulerMixWep.setFromQuaternion(mixerRig.weaponOffset.quaternion, "YXZ");
@@ -589,7 +614,9 @@ export function RobotModel({
         </mesh>
         <group ref={head} position={[0, 0.675, 0.02]}>
           <RobotHead geos={geos} mats={mats} leftBrow={leftBrow} rightBrow={rightBrow} />
+          {cosmetics ? <RobotHeadCosmetics loadout={cosmetics} /> : null}
         </group>
+        {cosmetics ? <RobotBackCosmetics loadout={cosmetics} /> : null}
 
         <ArticulatedRobotArm
           side={-1}
@@ -616,5 +643,14 @@ export function RobotModel({
 
 export function Hero() {
   const skinIndex = useGame((s) => s.skinIndex);
-  return <RobotModel skinIndex={skinIndex} equippedWeapon="vanguard-ar" notifyReady={true} lobbyPose={true} />;
+  const loadout = useProgression((s) => s.loadout);
+  return (
+    <RobotModel
+      skinIndex={skinIndex}
+      equippedWeapon="vanguard-ar"
+      notifyReady={true}
+      lobbyPose={true}
+      cosmetics={loadout}
+    />
+  );
 }

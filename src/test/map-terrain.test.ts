@@ -8,6 +8,7 @@ import {
 } from "@/game/map/mapCollision";
 import { BRIDGES, MAP_LOCATIONS, WATER_Y } from "@/game/map/mapData";
 import { getIslandHeight, getNearestLocation, getWalkableSurfaceHeight } from "@/game/map/mapTerrain";
+import { FOREGROUND_ROCKS, LANDING_PAD_RADIUS, LANDING_PAD_TOP_Y } from "@/game/scene/world";
 
 describe("Phase 2 island map maths & collisions", () => {
   it("defines all 8 required named locations above sea level", () => {
@@ -48,5 +49,16 @@ describe("Phase 2 island map maths & collisions", () => {
     // Interior floor slab provides a flat walkable height inside
     expect(getFloorSlabHeight(0, 0, 5.1)).toBeCloseTo(5.12, 2);
     clearMapColliders();
+  });
+
+  it("keeps starting-screen foundation rocks strictly below the landing pad deck", () => {
+    for (const rock of FOREGROUND_ROCKS) {
+      const horizDist = Math.hypot(rock.p[0], rock.p[2]);
+      const maxHorizRadius = Math.max(rock.s[0], rock.s[2]);
+      if (horizDist - maxHorizRadius < LANDING_PAD_RADIUS) {
+        const rockTopY = rock.p[1] + rock.s[1];
+        expect(rockTopY).toBeLessThan(LANDING_PAD_TOP_Y - 0.1);
+      }
+    }
   });
 });

@@ -2,7 +2,10 @@ import { useFrame } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 
+import { computeSpatialAudio, playFootstep } from "../audio";
 import { createDefaultAnimRuntime } from "../map/characterAnim";
+import { playerRuntime } from "../map/playerState";
+import type { CosmeticLoadout } from "../progression/cosmeticsCatalog";
 import { RobotModel } from "../scene/Hero";
 import { WEAPON_CATALOG, type WeaponId } from "../weapons/weaponData";
 import { getRemotePlayer, subscribeRemotePlayerIds } from "./remotePlayers";
@@ -53,6 +56,7 @@ function drawNameplateCanvas(canvas: HTMLCanvasElement, username: string, health
 function RemotePlayerAvatar({ playerId }: { playerId: string }) {
   const rootRef = useRef<THREE.Group>(null);
   const animRef = useRef(createDefaultAnimRuntime());
+  const stepTimerRef = useRef(0);
 
   const initial = getRemotePlayer(playerId);
   const [meta, setMeta] = useState<{
@@ -60,11 +64,15 @@ function RemotePlayerAvatar({ playerId }: { playerId: string }) {
     skinIndex: number;
     health: number;
     equippedWeapon: WeaponId | null;
+    cosmeticsKey: string;
+    cosmetics: CosmeticLoadout | undefined;
   }>(() => ({
     username: initial?.username ?? "PLAYER",
     skinIndex: initial?.skinIndex ?? 0,
     health: initial?.health ?? 100,
     equippedWeapon: initial?.equippedWeapon ?? "pulse-pistol",
+    cosmeticsKey: initial?.cosmetics ? JSON.stringify(initial.cosmetics) : "",
+    cosmetics: initial?.cosmetics,
   }));
   const lastMetaRef = useRef(meta);
 
@@ -147,17 +155,41 @@ function RemotePlayerAvatar({ playerId }: { playerId: string }) {
     anim.aiming = p.aiming;
     anim.aimPitch = p.rAimPitch;
 
+    // 3D spatial footsteps for nearby moving players
+    if (p.alive && p.grounded && p.vehicleId === null && anim.speed > 1.4) {
+      stepTimerRef.current += dt;
+      const stepEvery = p.sprinting ? 0.29 : 0.42;
+      if (stepTimerRef.current >= stepEvery) {
+        stepTimerRef.current = 0;
+        const spatial = computeSpatialAudio(
+          p.rx,
+          p.rz,
+          playerRuntime.x,
+          playerRuntime.z,
+          playerRuntime.yaw,
+          42,
+        );
+        if (spatial.gain > 0.04) {
+          playFootstep("grass", spatial.gain * 0.75, spatial.pan);
+        }
+      }
+    }
+
+    const nextCosmeticsKey = p.cosmetics ? JSON.stringify(p.cosmetics) : "";
     if (
       p.username !== lastMetaRef.current.username ||
       p.skinIndex !== lastMetaRef.current.skinIndex ||
       p.health !== lastMetaRef.current.health ||
-      p.equippedWeapon !== lastMetaRef.current.equippedWeapon
+      p.equippedWeapon !== lastMetaRef.current.equippedWeapon ||
+      nextCosmeticsKey !== lastMetaRef.current.cosmeticsKey
     ) {
       const next = {
         username: p.username,
         skinIndex: p.skinIndex,
         health: p.health,
         equippedWeapon: p.equippedWeapon,
+        cosmeticsKey: nextCosmeticsKey,
+        cosmetics: p.cosmetics,
       };
       lastMetaRef.current = next;
       setMeta(next);
@@ -170,6 +202,7 @@ function RemotePlayerAvatar({ playerId }: { playerId: string }) {
         skinIndex={meta.skinIndex}
         equippedWeapon={meta.equippedWeapon}
         animRef={animRef}
+        {...(meta.cosmetics ? { cosmetics: meta.cosmetics } : {})}
       />
       <sprite position={[0, 2.55, 0]} scale={[2.3, 0.62, 1]}>
         <spriteMaterial map={texture} transparent depthTest={true} depthWrite={false} />

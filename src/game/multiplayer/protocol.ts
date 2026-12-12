@@ -1,6 +1,8 @@
 import type { SafeZoneState } from "../battle/safeZone";
 import type { GameMode } from "../data";
+import type { EnvironmentSnapshot } from "../environment/weatherState";
 import type { LocomotionState } from "../map/characterAnim";
+import type { CosmeticLoadout } from "../progression/cosmeticsCatalog";
 import type { VehicleSnapshot } from "../vehicles/vehicleData";
 import type {
   AmmoType,
@@ -10,6 +12,77 @@ import type {
   WeaponSlotKey,
   WorldLootItem,
 } from "../weapons/weaponData";
+
+export type MatchmakingStatusPayload = {
+  searching: boolean;
+  mode: GameMode;
+  queueCount: number;
+  needed: number;
+  estimatedSec: number;
+};
+
+export type VoiceSignalPayload = {
+  fromId?: string;
+  targetId: string;
+  kind: "offer" | "answer" | "ice";
+  sdp?: string;
+  candidate?: { candidate: string; sdpMid: string | null; sdpMLineIndex: number | null };
+};
+
+export type ReportCategory = "cheating" | "exploiting" | "harassment" | "teaming" | "other";
+
+export type PlayerReportRecord = {
+  id: string;
+  reporterName: string;
+  targetId: string;
+  targetName: string;
+  category: ReportCategory;
+  description: string;
+  createdAt: number;
+  status: "open" | "reviewed" | "dismissed";
+};
+
+export type SecurityEventRecord = {
+  id: string;
+  playerId: string;
+  username: string;
+  type: "speed_anomaly" | "teleport_anomaly" | "rate_limit" | "invalid_action";
+  detail: string;
+  severity: "low" | "medium" | "high";
+  ts: number;
+};
+
+export type AdminOverviewPayload = {
+  activeMatches: number;
+  connectedPlayers: number;
+  queuedPlayers: number;
+  uptimeSec: number;
+  reports: PlayerReportRecord[];
+  securityEvents: SecurityEventRecord[];
+};
+
+export type TournamentTeamEntry = {
+  teamName: string;
+  captainName: string;
+  members: string[];
+  points: number;
+  eliminations: number;
+  wins: number;
+  bestPlacement: number;
+};
+
+export type TournamentRecord = {
+  id: string;
+  title: string;
+  mode: GameMode;
+  status: "upcoming" | "registration" | "live" | "completed";
+  startTimeIso: string;
+  prizeCoins: number;
+  prizeGems: number;
+  maxTeams: number;
+  rules: string[];
+  teams: TournamentTeamEntry[];
+};
 
 export const MAX_ROOM_PLAYERS = 20;
 export const COUNTDOWN_SECONDS = 5;
@@ -21,6 +94,7 @@ export type RoomPlayer = {
   id: string;
   username: string;
   skinIndex: number;
+  cosmetics?: CosmeticLoadout;
   ready: boolean;
   isHost: boolean;
   health: number;
@@ -54,6 +128,7 @@ export type PlayerSnapshot = {
   id: string;
   username: string;
   skinIndex: number;
+  cosmetics?: CosmeticLoadout;
   x: number;
   y: number;
   z: number;
@@ -198,6 +273,11 @@ export type ServerToClientEvents = {
     type: "fire" | "reload" | "equip";
     weaponId: WeaponId | null;
   }) => void;
+  "world:env": (env: EnvironmentSnapshot) => void;
+  "matchmaking:status": (status: MatchmakingStatusPayload) => void;
+  "voice:signal": (payload: VoiceSignalPayload) => void;
+  "voice:state": (payload: { playerId: string; enabled: boolean; muted: boolean }) => void;
+  "tournaments:list": (tournaments: TournamentRecord[]) => void;
   "friends:update": (friends: FriendEntry[]) => void;
   "invite:received": (invite: RoomInvite) => void;
   "invite:expired": (payload: { inviteId: string }) => void;
@@ -266,6 +346,56 @@ export type ClientToServerEvents = {
   "friend:invite:respond": (
     payload: { inviteId: string; accept: boolean; skinIndex: number },
     ack?: (res: ActionAck<RoomState | null>) => void,
+  ) => void;
+  "player:cosmetics": (payload: { cosmetics: CosmeticLoadout }) => void;
+  "room:kick": (payload: { targetId: string }, ack?: (res: ActionAck<RoomState>) => void) => void;
+  "room:transferHost": (
+    payload: { targetId: string },
+    ack?: (res: ActionAck<RoomState>) => void,
+  ) => void;
+  "matchmaking:join": (
+    payload: { mode: GameMode; skinIndex: number },
+    ack?: (res: ActionAck<MatchmakingStatusPayload>) => void,
+  ) => void;
+  "matchmaking:cancel": (ack?: (res: ActionAck<null>) => void) => void;
+  "voice:signal": (payload: VoiceSignalPayload) => void;
+  "voice:state": (payload: { enabled: boolean; muted: boolean }) => void;
+  "report:submit": (
+    payload: { targetId: string; targetName: string; category: ReportCategory; description: string },
+    ack?: (res: ActionAck<{ reportId: string }>) => void,
+  ) => void;
+  "admin:overview": (ack?: (res: ActionAck<AdminOverviewPayload>) => void) => void;
+  "admin:resolveReport": (
+    payload: { reportId: string; status: "reviewed" | "dismissed" },
+    ack?: (res: ActionAck<PlayerReportRecord[]>) => void,
+  ) => void;
+  "tournament:list": (ack?: (res: ActionAck<TournamentRecord[]>) => void) => void;
+  "tournament:register": (
+    payload: { tournamentId: string; teamName: string; members: string[] },
+    ack?: (res: ActionAck<TournamentRecord[]>) => void,
+  ) => void;
+  "tournament:adminSave": (
+    payload: {
+      id?: string;
+      title: string;
+      mode: GameMode;
+      status: TournamentRecord["status"];
+      startTimeIso: string;
+      prizeCoins: number;
+      prizeGems: number;
+      maxTeams: number;
+      rules: string[];
+    },
+    ack?: (res: ActionAck<TournamentRecord[]>) => void,
+  ) => void;
+  "tournament:adminScore": (
+    payload: {
+      tournamentId: string;
+      teamName: string;
+      placement: number;
+      eliminations: number;
+    },
+    ack?: (res: ActionAck<TournamentRecord[]>) => void,
   ) => void;
   "ping:check": (sentAt: number) => void;
 };

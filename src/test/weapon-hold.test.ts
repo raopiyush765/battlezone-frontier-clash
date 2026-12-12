@@ -8,6 +8,11 @@ import {
   holdPose,
   wristTargets,
 } from "@/game/scene/holdPose";
+import {
+  createRobotMixerRig,
+  disposeRobotMixer,
+  stepRobotMixer,
+} from "@/game/scene/robotAnimMixer";
 import { createWeaponSwitchState, stepWeaponSwitch } from "@/game/scene/weaponSwitch";
 import { WEAPON_CATALOG, type WeaponId } from "@/game/weapons/weaponData";
 import { WEAPON_GRIPS } from "@/game/weapons/weaponGrips";
@@ -130,5 +135,32 @@ describe("two-phase weapon switching", () => {
     expect(done.displayedChanged).toBe(true);
     expect(sw.displayedWeapon).toBeNull();
     expect(sw.phase).toBe("idle");
+  });
+});
+
+describe("robot AnimationMixer lifecycle", () => {
+  it("cross-fades locomotion clips cleanly and recovers safely after disposal (StrictMode)", () => {
+    const rig = createRobotMixerRig();
+    stepRobotMixer(rig, "idle", 0.016);
+    stepRobotMixer(rig, "walk", 0.016);
+    stepRobotMixer(rig, "run", 0.016);
+    stepRobotMixer(rig, "sprint", 0.016);
+    stepRobotMixer(rig, "jump", 0.016);
+    stepRobotMixer(rig, "fall", 0.016);
+    stepRobotMixer(rig, "land", 0.016);
+    expect(rig.activeState).toBe("land");
+
+    // Simulate StrictMode unmount cleanup followed by another frame step
+    disposeRobotMixer(rig);
+    expect(rig.disposed).toBe(true);
+
+    expect(() => {
+      stepRobotMixer(rig, "walk", 0.016);
+      stepRobotMixer(rig, "run", 0.016);
+    }).not.toThrow();
+    expect(rig.disposed).toBe(false);
+    expect(rig.activeState).toBe("run");
+
+    disposeRobotMixer(rig);
   });
 });

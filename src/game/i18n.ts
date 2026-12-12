@@ -1,4 +1,5 @@
 import { enAuth, esAuth, hiAuth } from "./i18nAuth";
+import { enExtended, esExtended, hiExtended } from "./i18nExtended";
 import { useGame } from "./store";
 
 export type Language = "en" | "hi" | "es";
@@ -184,6 +185,7 @@ const en = {
   vehicleLights: "Headlights (L)",
   vehicleControlsHint: "W Accelerate · S Brake/Reverse · A/D Steer · Space Handbrake · L Lights · E Exit",
   ...enAuth,
+  ...enExtended,
 };
 
 type Key = keyof typeof en;
@@ -359,6 +361,7 @@ const hi: Record<Key, string> = {
   vehicleLights: "हेडलाइट (L)",
   vehicleControlsHint: "W चलाएँ · S ब्रेक/रिवर्स · A/D मोड़ें · Space हैंडब्रेक · L लाइट · E बाहर निकलें",
   ...hiAuth,
+  ...hiExtended,
 };
 
 const es: Record<Key, string> = {
@@ -532,6 +535,7 @@ const es: Record<Key, string> = {
   vehicleLights: "Luces (L)",
   vehicleControlsHint: "W Acelerar · S Freno/Reversa · A/D Girar · Espacio Freno de mano · L Luces · E Salir",
   ...esAuth,
+  ...esExtended,
 };
 
 const DICTS: Record<Language, Record<Key, string>> = { en, hi, es };

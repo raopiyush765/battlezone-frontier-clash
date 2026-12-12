@@ -2,11 +2,12 @@ import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useRef } from "react";
 import * as THREE from "three";
 
-import { playLandThud, unlockAudio } from "../audio";
+import { playFootstep, playJumpSound, playLandThud, unlockAudio } from "../audio";
 import { handleInteractKey, initSoloMatchSession } from "../battle/matchSession";
 import { useMatch } from "../battle/matchStore";
 import { useMultiplayer } from "../multiplayer/multiplayerStore";
 import { emitPlayerStateIfDue } from "../multiplayer/socketClient";
+import { useProgression } from "../progression/progressionStore";
 import { RobotModel } from "../scene/Hero";
 import { useGame } from "../store";
 import { useVehicles } from "../vehicles/vehicleStore";
@@ -17,7 +18,7 @@ import { getFloorSlabHeight, resolveCameraCollision, resolvePlayerCollisions } f
 import { WATER_Y, WORLD_RADIUS } from "./mapData";
 import { getNearestLocation, getWalkableSurfaceHeight } from "./mapTerrain";
 import { playerRuntime } from "./playerState";
-import { ISLAND_SUN_DIR } from "./WorldEnvironment";
+import { updateSpectatorCamera } from "./spectatorCamera";
 
 const WALK_SPEED = 5.4;
 const RUN_SPEED = 10.8;
@@ -32,7 +33,6 @@ const JUMP_BUFFER_TIME = 0.12;
 // Reusable scratch vectors outside useFrame to keep zero GC allocations in render loop
 const _camGoal = new THREE.Vector3();
 const _lookGoal = new THREE.Vector3();
-const _sunTarget = new THREE.Vector3();
 
 function shortestAngleDiff(from: number, to: number): number {
   let diff = ((to - from + Math.PI) % (Math.PI * 2)) - Math.PI;
@@ -55,7 +55,6 @@ function isGameplayBlocked(): boolean {
 export function PlayerController() {
   const { gl } = useThree();
   const avatarRef = useRef<THREE.Group>(null);
-  const sunLightRef = useRef<THREE.DirectionalLight>(null);
   const localAnimRef = useRef(createDefaultAnimRuntime());
 
   const keysRef = useRef<Record<string, boolean>>({});
@@ -74,11 +73,11 @@ export function PlayerController() {
     prevVy: 0,
     smoothVx: 0,
     smoothVz: 0,
+    footstepTimer: 0,
   });
   const locTimerRef = useRef(0);
   const camSmoothRef = useRef({ shoulder: 0.86, dist: 5.8 });
 
-  const quality = useGame((s) => s.quality);
   const skinIndex = useGame((s) => s.skinIndex);
   const cameraMode = useGame((s) => s.cameraMode);
   const setCurrentLocation = useGame((s) => s.setCurrentLocation);
@@ -87,6 +86,7 @@ export function PlayerController() {
   const togglePaused = useGame((s) => s.togglePaused);
   const toggleInventoryOpen = useGame((s) => s.toggleInventoryOpen);
   const activeWeaponId = useInventory((s) => getActiveWeapon(s.inventory)?.weaponId ?? null);
+  const cosmetics = useProgression((s) => s.loadout);
 
   // Initialize solo spawn, loot, AI opponents, safe zone & vehicles (preserving server state in multiplayer)
   useEffect(() => {
@@ -198,7 +198,8 @@ export function PlayerController() {
     };
 
     const onMouseMove = (e: MouseEvent) => {
-      if (isGameplayBlocked()) return;
+      const spectating = useMatch.getState().spectatingId !== null;
+      if (isGameplayBlocked() && !spectating) return;
       const sens = useGame.getState().mouseSensitivity;
 
       if (document.pointerLockElement === canvas) {
@@ -288,19 +289,17 @@ export function PlayerController() {
     // Advance weapon reload, healing, recoil & equip timers
     invState.tickWeaponTimers(dt);
 
+    // Spectator Mode camera control (follow survivor or free-fly)
+    const spectatingId = useMatch.getState().spectatingId;
+    if (spectatingId !== null) {
+      if (avatarRef.current) avatarRef.current.visible = false;
+      updateSpectatorCamera(camera, spectatingId, gState.spectatorFreeCam, keysRef.current, dt);
+      return;
+    }
+
     // Yield movement & camera to VehiclesLayer while driving a vehicle
     if (useVehicles.getState().activeVehicleId !== null) {
       if (avatarRef.current) avatarRef.current.visible = false;
-      if (sunLightRef.current) {
-        _sunTarget.set(playerRuntime.x, playerRuntime.y, playerRuntime.z);
-        sunLightRef.current.target.position.copy(_sunTarget);
-        sunLightRef.current.target.updateMatrixWorld();
-        sunLightRef.current.position.set(
-          playerRuntime.x + ISLAND_SUN_DIR.x * 130,
-          playerRuntime.y + ISLAND_SUN_DIR.y * 130,
-          playerRuntime.z + ISLAND_SUN_DIR.z * 130,
-        );
-      }
       emitPlayerStateIfDue(performance.now());
       return;
     }
@@ -420,6 +419,7 @@ export function PlayerController() {
       playerRuntime.grounded = false;
       physicsRef.current.coyoteTimer = 0;
       physicsRef.current.jumpBufferTimer = 0;
+      playJumpSound();
     }
 
     // Horizontal motion + coastline boundary + building wall-sliding collision
@@ -466,6 +466,18 @@ export function PlayerController() {
     }
     physicsRef.current.wasGrounded = playerRuntime.grounded;
     playerRuntime.landTimer = Math.max(0, playerRuntime.landTimer - dt);
+
+    // Cadenced footsteps matched to walk / run / sprint speed
+    if (playerRuntime.grounded && horizSpeed > 1.2) {
+      const interval = playerRuntime.sprinting ? 0.27 : horizSpeed > 7.5 ? 0.36 : 0.48;
+      physicsRef.current.footstepTimer += dt;
+      if (physicsRef.current.footstepTimer >= interval) {
+        physicsRef.current.footstepTimer = 0;
+        playFootstep("grass", playerRuntime.sprinting ? 1.0 : horizSpeed > 7.5 ? 0.72 : 0.48);
+      }
+    } else {
+      physicsRef.current.footstepTimer = 0.2;
+    }
 
     // Update character locomotion & weapon animation runtime
     const loco = computeLocomotionState(
@@ -566,18 +578,6 @@ export function PlayerController() {
       camera.lookAt(_lookGoal);
     }
 
-    // Crisp directional shadow frustum centered on player
-    if (sunLightRef.current) {
-      _sunTarget.set(playerRuntime.x, playerRuntime.y, playerRuntime.z);
-      sunLightRef.current.target.position.copy(_sunTarget);
-      sunLightRef.current.target.updateMatrixWorld();
-      sunLightRef.current.position.set(
-        playerRuntime.x + ISLAND_SUN_DIR.x * 130,
-        playerRuntime.y + ISLAND_SUN_DIR.y * 130,
-        playerRuntime.z + ISLAND_SUN_DIR.z * 130,
-      );
-    }
-
     // Low-frequency named location update
     locTimerRef.current += dt;
     if (locTimerRef.current >= 0.25) {
@@ -593,34 +593,14 @@ export function PlayerController() {
     emitPlayerStateIfDue(performance.now());
   });
 
-  const shadowMapSize = quality === "high" ? 2048 : 1024;
-
   return (
-    <>
-      <directionalLight
-        ref={sunLightRef}
-        color="#fff0d4"
-        intensity={2.9}
-        castShadow={quality !== "low"}
-        shadow-mapSize={[shadowMapSize, shadowMapSize]}
-        shadow-bias={-0.0004}
-        shadow-normalBias={0.04}
-        shadow-camera-near={10}
-        shadow-camera-far={340}
-        shadow-camera-left={-95}
-        shadow-camera-right={95}
-        shadow-camera-top={95}
-        shadow-camera-bottom={-95}
+    <group ref={avatarRef}>
+      <RobotModel
+        skinIndex={skinIndex}
+        equippedWeapon={activeWeaponId}
+        animRef={localAnimRef}
+        cosmetics={cosmetics}
       />
-
-      {/* Playable Articulated Robot Explorer with Equipped 3D Weapon */}
-      <group ref={avatarRef}>
-        <RobotModel
-          skinIndex={skinIndex}
-          equippedWeapon={activeWeaponId}
-          animRef={localAnimRef}
-        />
-      </group>
-    </>
+    </group>
   );
 }

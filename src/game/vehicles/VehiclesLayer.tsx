@@ -2,7 +2,7 @@ import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 
-import { updateVehicleEngineSound } from "../audio";
+import { playVehicleCollision, updateVehicleEngineSound } from "../audio";
 import { useMatch } from "../battle/matchStore";
 import { resolvePlayerCollisions } from "../map/mapCollision";
 import { WATER_Y, WORLD_RADIUS } from "../map/mapData";
@@ -163,12 +163,14 @@ export function VehiclesLayer() {
 
     const groundNext = getWalkableSurfaceHeight(nx, nz);
     if (groundNext < WATER_Y - 0.65) {
+      if (Math.abs(v.speed) > 4.5) playVehicleCollision(Math.min(1, Math.abs(v.speed) / 24));
       v.speed *= -0.25;
       nx = v.x;
       nz = v.z;
     } else {
       const resolved = resolvePlayerCollisions(nx, v.y, nz, spec.radius * 0.72, 2.2);
       if (Math.hypot(resolved.x - nx, resolved.z - nz) > 0.15) {
+        if (Math.abs(v.speed) > 4.5) playVehicleCollision(Math.min(1, Math.abs(v.speed) / 22));
         v.speed *= 0.55;
       }
       v.x = resolved.x;

@@ -127,8 +127,29 @@ export function InfoDialog() {
         {panel === "weapons" ? <WeaponList /> : null}
         {panel === "mail" ? <Later text={t("noMail")} /> : null}
         {panel === "friends" ? <FriendsPanel /> : null}
-        {panel === "store" || panel === "inventory" || panel === "events" ? (
-          <Later text={t("laterPhase")} />
+        {panel === "store" || panel === "inventory" ? (
+          <button
+            type="button"
+            onClick={() => {
+              setPanel(null);
+              useGame.getState().setActiveModal("customize");
+            }}
+            className="play-button hud-cut w-full py-2.5 font-display text-2xl tracking-wider uppercase"
+          >
+            {t("customize")}
+          </button>
+        ) : null}
+        {panel === "events" ? (
+          <button
+            type="button"
+            onClick={() => {
+              setPanel(null);
+              useGame.getState().openMissionsTab("events");
+            }}
+            className="play-button hud-cut w-full py-2.5 font-display text-2xl tracking-wider uppercase"
+          >
+            {t("events")}
+          </button>
         ) : null}
       </DialogContent>
     </Dialog>
